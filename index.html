@@ -58,6 +58,7 @@ button,input,select{font:inherit;color:inherit;font-feature-settings:inherit}but
 .ways{display:grid;grid-template-columns:auto 1fr;gap:0 8px;font-size:.875rem;color:var(--soft)}
 .when.off{opacity:.6}.when.off b{text-decoration:line-through}
 .tick{width:44px;height:44px;margin:-9px -9px -9px 0;display:grid;place-items:center;position:relative}.tick input{appearance:none;width:26px;height:26px;min-height:0;border:2px solid var(--ink);margin:0;border-radius:0;cursor:pointer}.tick input::after{content:"";position:absolute;inset:0}.tick input:checked{background:var(--ink) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 22'%3E%3Cpath d='M4 11l5 5 9-10' fill='none' stroke='%23999' stroke-width='3'/%3E%3C/svg%3E")}
+.dayh{display:flex;justify-content:space-between;align-items:center;gap:12px}.dayh .lnk{font-size:1rem;letter-spacing:0}
 .late{color:var(--bad);font-weight:500}
 
 /* payments */
@@ -73,6 +74,8 @@ button,input,select{font:inherit;color:inherit;font-feature-settings:inherit}but
 .act .go{min-height:52px;padding:0 20px;background:#111;color:#fff;font-weight:500;margin-top:16px;width:100%;text-align:center}
 .act .ft{display:grid;grid-template-columns:3.2rem 1fr;gap:2px 0;margin:12px 0 0}.act dt{font-size:.875rem;line-height:1.7}.act dd{margin:0;font-weight:500;overflow-wrap:anywhere}
 .act .msg{font-size:.875rem;margin-top:8px;white-space:pre-line;overflow-wrap:anywhere}
+.act label.f{color:#111;margin-top:16px}.act select{color:#111;border-color:#111;min-height:52px;font-weight:500;text-overflow:ellipsis}.act select option{background:#fff;color:#111}
+.shared{border-top:1px solid var(--line)}.shared p{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:44px;border-bottom:1px solid var(--line)}
 .pick{display:grid;grid-template-columns:repeat(2,1fr);gap:2px;margin-top:16px;background:none}.pick button{min-height:48px;background:#111;color:#fff;padding:0 12px;font-weight:500}.pick button.o{background:none;box-shadow:inset 0 0 0 2px #111;color:#111}
 
 /* insights */
@@ -146,7 +149,7 @@ dialog[open]{animation:up .24s cubic-bezier(.2,.8,.2,1)}
 const $ = i => document.getElementById(i), tg = window.Telegram?.WebApp;
 const LIVE = !!(API_URL && tg?.initData), ME = String(tg?.initDataUnsafe?.user?.id || ''), CK = 'tiyn-v2', HK = 'tiyn-hide';
 const CATS = ['Cafes','Supermarkets','Taxi','Clothes','Marketplaces','Subscriptions','Fun','Beauty','Health','Transport','Bills','Fees','To people','Cash','Other'];
-const INC = ['Salary','Tutoring','From people','Cashback and interest','Other income'];
+const INC = ['Salary','From people','Cashback and interest','Other income'];
 const BANKS = ['Forte','Freedom','Alatau','Kaspi','BCC','Halyk','Cash'];
 const TYPES = [['expense','Spent'],['income','Earned'],['refund','Refund'],['transfer','Own transfer']];
 const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} } };
@@ -167,13 +170,22 @@ const ago = t => { const m = Math.floor((Date.now() - t) / 6e4); return m < 1 ? 
 const calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
 const byDate = (a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0;
 
-let S = null, base = null, at = 0, state = '', tab = 'home', M = today().slice(0, 7), day = 0, flt = 'all', q = '', cat = '', skip = 0;
+let S = null, base = null, at = 0, state = '', tab = 'home', M = today().slice(0, 7), day = 0, pin = 0, flt = 'all', q = '', cat = '', skip = 0;
 
 /* ---- sums ---- */
-const spentOf = t => t.type === 'expense' ? +t.amount || 0 : t.type === 'refund' ? -t.amount || 0 : 0;
+/* A bill keeps its full amount, but only your part is spending: what friends paid back is taken off it. */
+const tally = () => { S.back = {}; S.tx.forEach(t => { if (t.type === 'repaid' && t.bill) S.back[t.bill] = (S.back[t.bill] || 0) + (+t.amount || 0); }); };
+const got = t => t.type === 'expense' && S.back?.[t.id] || 0;
+const spentOf = t => t.type === 'expense' ? Math.max(0, (+t.amount || 0) - got(t)) : t.type === 'refund' ? -t.amount || 0 : 0;
 const inMonth = m => S.tx.filter(t => t.date.slice(0, 7) === m);
 const review = t => t.type === 'review' || (['expense', 'refund', 'income'].includes(t.type) && !t.category);
 const byCat = l => { const o = {}; l.forEach(t => { const v = spentOf(t); if (v) { const c = t.category || 'No category yet'; o[c] = (o[c] || 0) + v; } }); return o; };
+/* A transfer seen by both banks is two entries but one row: the arriving side is hidden from lists. */
+function oneSide() {
+  const T = S.tx.filter(t => t.type === 'transfer' && / to /.test(t.merchant)), used = new Set();
+  T.filter(t => t.dir === 'out').forEach(o => { const i = T.find(i => i.dir === 'in' && !used.has(i.id) && i.bank !== o.bank && i.merchant === o.merchant && +i.amount === +o.amount && Math.abs(new Date(i.date) - new Date(o.date)) < 1728e5); if (i) { used.add(i.id); used.add(o.id + '|'); } });
+  return used;
+}
 const checks = () => S.tx.filter(review).sort((a, b) => a.date < b.date ? 1 : -1);
 const nextStep = () => S.plan.filter(p => !p.done).sort(byDate)[0];
 const isNow = () => M === today().slice(0, 7), dayNow = () => isNow() ? +today().slice(8) : mdays(M);
@@ -196,7 +208,7 @@ function missed(l, m) {
   const R = S.cashback.filter(c => !c.month || String(c.month).slice(0, 7) === m);
   const rate = (b, c) => { const x = R.filter(r => r.bank === b && (r.category === c || r.category === 'Any')); return x.length ? Math.max(...x.map(r => +r.percent)) : null; };
   const banks = [...new Set(R.map(r => r.bank))], o = {}; let total = 0; const unknown = new Set();
-  l.filter(t => t.type === 'expense' && t.category && !['To people', 'Cash', 'Bills'].includes(t.category)).forEach(t => {
+  l.filter(t => t.type === 'expense' && t.category && t.bill !== 'sent' && !['To people', 'Cash', 'Bills'].includes(t.category)).forEach(t => {
     const used = rate(t.bank, t.category);
     if (used === null) { unknown.add(t.bank); return; }
     const best = banks.map(b => [b, rate(b, t.category) ?? 0]).sort((a, b) => b[1] - a[1])[0], v = t.amount * (best[1] - used) / 100;
@@ -218,7 +230,7 @@ const eye = () => ic(hide ? 'off' : 'eye', hide ? 'Show amounts' : 'Hide amounts
 const fresh = () => `<p class="fresh s"><span>${!LIVE ? 'Demo. All data is invented' : state || 'Updated ' + ago(at)}</span></p>`;
 const months = () => { const first = S.tx.reduce((a, t) => t.date.slice(0, 7) < a ? t.date.slice(0, 7) : a, today().slice(0, 7)); return `<header><div class="bar"><b>${mname(M, true)}</b><span class="sp"></span>${eye()}${ic('l', 'Previous month', 'data-m="-1"' + (M <= first ? ' disabled' : ''))}${ic('r', 'Next month', 'data-m="1"' + (isNow() ? ' disabled' : ''))}</div>${fresh()}</header>`; };
 const title = (t, x = '') => `<header><div class="bar"><b>${t}</b><span class="sp"></span>${eye()}${x}</div>${fresh()}</header>`;
-const cols = (a, b) => `<div class="c1">${a}</div><div class="c2">${b}</div>`, wide = () => matchMedia('(min-width:900px)').matches;
+const cols = (a, b) => `<div class="c1">${a}</div><div class="c2" id="side">${b}</div>`, wide = () => matchMedia('(min-width:900px)').matches;
 /* Digits share one width, so the number can be sized to fill the line exactly. */
 function big(n, small) {
   const g = f(n).split('\u00a0'), d = g.join('').length; let i = 0;
@@ -227,9 +239,9 @@ function big(n, small) {
 }
 function money(t) {
   if (t.amount === '') return '<span class="a">? ₸</span>';
-  return t.type === 'income' ? `<span class="a"><span class="in">+${kt(t.amount)}</span></span>` : t.type === 'refund' ? `<span class="a">↩ +${kt(t.amount)}</span>` : t.type === 'transfer' ? `<span class="a">⇄ ${kt(t.amount)}</span>` : `<span class="a">${kt(t.amount)}</span>`;
+  return t.type === 'income' ? `<span class="a"><span class="in">+${kt(t.amount)}</span></span>` : t.type === 'refund' ? `<span class="a">↩ +${kt(t.amount)}</span>` : t.type === 'transfer' ? `<span class="a">⇄ ${kt(t.amount)}</span>` : `<span class="a">${kt(spentOf(t))}</span>`;
 }
-const payRow = t => `<button class="pay${t.type === 'transfer' ? ' own' : ''}" data-tx="${esc(t.id)}"><b>${esc(t.merchant || t.category || 'Unknown')}</b>${money(t)}<span class="s">${review(t) ? '<span class="late">Check this</span>' : t.type === 'transfer' ? 'Own transfer' : esc(t.category)}</span><span class="s" style="text-align:right">${esc(t.bank)}</span></button>`;
+const payRow = (t, both, sub) => `<button class="pay${t.type === 'transfer' ? ' own' : ''}" data-tx="${esc(t.id)}"><b>${esc(t.merchant || t.category || 'Unknown')}</b>${money(t)}<span class="s">${review(t) ? '<span class="late">Check this</span>' : t.type === 'transfer' ? 'Own transfer' : t.type === 'repaid' ? 'Friend\'s part, not counted' : esc(t.category) + (sub || got(t) ? '. ' + (sub || 'Group payment, ' + kt(t.amount) + ' in full') : t.bill === 'sent' && t.category !== 'To people' ? '. My part, sent to them' : '')}</span><span class="s" style="text-align:right">${both === true ? '' : esc(t.bank)}</span></button>`;
 const num2 = d => `<span class="n">${fmt(d, { day: 'numeric' })}<small>${fmt(d, { month: 'short' })}, ${fmt(d, { weekday: 'short' })}</small></span>`;
 const ways = p => p.from || p.to ? `<span class="ways">${p.from ? `<span>From</span><span>${esc(p.from)}</span>` : ''}${p.to ? `<span>To</span><span>${esc(p.to)}</span>` : ''}</span>` : '';
 
@@ -260,12 +272,29 @@ function line() {
 
 /* ---- pages ---- */
 function home() {
-  const l = inMonth(M), spent = sum(l, spentOf), earned = sum(l.filter(t => t.type === 'income'), t => +t.amount || 0), k = checks().length, left = earned - spent;
+  const l = inMonth(M), spent = sum(l, spentOf), earned = sum(l.filter(t => t.type === 'income' && t.bill !== '?got'), t => +t.amount || 0), k = checks().length, left = earned - spent;
   return months() + cols(`<p style="margin-top:14px">Spent</p>${big(spent)}<p class="say1 s" id="line">${line()}</p>${stair()}
     <div class="split"><div class="t" role="img" aria-label="Spent as a part of earned"><i style="width:${earned > 0 ? Math.min(100, Math.max(0, spent / earned * 100)) : spent > 0 ? 100 : 0}%"></i></div>
-    <dl><div><dt>Earned</dt><dd>${kt(earned)}</dd></div><div><dt>${left >= 0 ? 'Saved' : 'Spent above earnings'}</dt><dd>${kt(Math.abs(left))}</dd></div></dl></div>`, `${k ? `<button class="need" data-go="activity"><span>${k} ${k === 1 ? 'payment' : 'payments'} to check</span><span aria-hidden="true">Open</span></button>` : ''}
-    ${isNow() ? `<h2>Coming up</h2>${coming().slice(0, 3).map(c => `<button class="when" data-go="plan">${num2(c.date)}<span><b>${esc(c.n)}</b>${ways(c)}</span><span class="a">${c.cur || (c.amt ? kt(c.amt) : '')}</span></button>`).join('') || '<p class="empty">Nothing scheduled.</p>'}` : ''}
-    <h2>Latest</h2>${l.slice().sort((a, b) => a.date < b.date ? 1 : -1).slice(0, 5).map(payRow).join('') || '<p class="empty">No payments this month yet.</p>'}`);
+    <dl><div><dt>Earned</dt><dd>${kt(earned)}</dd></div><div><dt>${left >= 0 ? 'Saved' : 'Spent above earnings'}</dt><dd>${kt(Math.abs(left))}</dd></div></dl></div>`, side(l, k));
+}
+/* What sits beside the staircase: one day's spending if a day is held, otherwise what is coming and the latest or biggest payments. */
+function side(l, k) {
+  const one = oneSide(), full = ([t, mine]) => mine < spentOf(t) ? payRow({ ...t, id: t.id, type: 'expense', amount: mine + got(t) }, false, 'Your part of ' + kt(t.amount)) : payRow(t);
+  if (pin) {
+    const d = l.filter(t => +t.date.slice(8, 10) === pin && spentOf(t)).sort((a, b) => spentOf(b) - spentOf(a));
+    return `<h2 class="dayh"><span>${dshort(M + '-' + pad(pin))}</span><button class="lnk" data-unpin>Close</button></h2>${d.map(t => payRow(t)).join('') || '<p class="empty">Nothing spent this day.</p>'}`;
+  }
+  return `${k ? `<button class="need" data-go="activity"><span>${k} ${k === 1 ? 'payment' : 'payments'} to check</span><span aria-hidden="true">Open</span></button>` : ''}
+    ${isNow() ? `<h2>Coming up</h2>${coming().slice(0, 3).map(c => `<button class="when" data-go="plan">${num2(c.date)}<span><b>${esc(c.n)}</b>${ways(c)}</span><span class="a">${c.cur || (c.amt ? kt(c.amt) : '')}</span></button>`).join('') || '<p class="empty">Nothing scheduled.</p>'}` : ''}${isNow() ? `<h2>Latest</h2>${l.filter(t => !one.has(t.id) && t.type !== 'repaid').sort((a, b) => a.date < b.date ? 1 : -1).slice(0, 5).map(t => payRow(t, one.has(t.id + '|'))).join('') || '<p class="empty">No payments this month yet.</p>'}` : `<h2>Biggest expenses</h2>${biggest().map(full).join('') || '<p class="empty">Nothing spent this month.</p>'}`}`;
+}
+/* Largest payments of the month, counting only your part of a bill that friends paid back. */
+function biggest() {
+  const E = inMonth(M).filter(t => t.type === 'expense' && +t.amount > 0).map(t => [t, spentOf(t)]), name = t => String(t.merchant).toLowerCase(), days = (a, b) => Math.abs(new Date(a.date) - new Date(b.date)) / 864e5;
+  S.tx.filter(t => t.type === 'refund' && t.merchant).forEach(b => {
+    const hit = E.filter(([t]) => days(t, b) < 40 && (name(t).startsWith(name(b)) || name(b).startsWith(name(t)))).sort((x, y) => Math.round(days(x[0], b)) - Math.round(days(y[0], b)) || y[0].amount - x[0].amount)[0];
+    if (hit) hit[1] = Math.max(0, hit[1] - b.amount);
+  });
+  return E.filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 8);
 }
 function insights() {
   const l = inMonth(M), pm = mshift(M, -1), cur = isNow(), td = dayNow(), pl = inMonth(pm).filter(t => !cur || +t.date.slice(8, 10) <= td);
@@ -278,7 +307,7 @@ function insights() {
     if (ch[0]?.[1] > 1000) say.push(`<b>${esc(ch[0][0])}</b> grew most: ${kt(ch[0][1])} more than ${by}.`);
     const z = ch.at(-1); if (z?.[1] < -1000) say.push(`<b>${esc(z[0])}</b> fell most: ${kt(-z[1])} less than ${by}.`);
   }
-  const shops = {}; l.filter(t => t.type === 'expense' && t.merchant && t.category !== 'To people').forEach(t => { const x = shops[t.merchant] ||= [0, 0]; x[0]++; x[1] += +t.amount; });
+  const shops = {}; l.filter(t => t.type === 'expense' && t.merchant && !t.bill && t.category !== 'To people').forEach(t => { const x = shops[t.merchant] ||= [0, 0]; x[0]++; x[1] += +t.amount; });
   const often = Object.entries(shops).sort((a, b) => b[1][0] - a[1][0])[0];
   if (often?.[1][0] > 2) say.push(`You paid at <b>${esc(often[0])}</b> ${often[1][0]} times, ${kt(often[1][1])} in total.`);
   if (cur && td > 7) say.push(`At this pace the month ends at about <b>${kt(Math.round(spent / td * mdays(M) / 1000) * 1000)}</b>. This is an estimate.`);
@@ -289,19 +318,29 @@ function insights() {
     <h2>Cashback you missed</h2>${!ms.has ? `<p class="s">Add this month's rates to the Cashback tab of your sheet: month, bank, category, percent. Use "Any" for a card's base rate.</p>` :
       `${big(ms.total, 1)}<p class="s" style="margin-bottom:12px">An estimate. It ignores monthly limits and minimum amounts.${ms.unknown.length ? ` No rate is set for ${esc(ms.unknown.join(', '))}, so those payments aren't counted.` : ''}</p>${ms.list.map(x => `<div class="pay"><b>${esc(x[0])}</b><span class="a">${kt(x[4])}</span><span class="s" style="grid-column:1/-1">${esc(x[2])} gives ${esc(x[3])}%, you paid with ${esc(x[1])}</span></div>`).join('')}`}`);
 }
+/* Bills a friend's payment could belong to, the likeliest first. */
+function billsFor(t) {
+  const h = b => (new Date(t.date) - new Date(b.date)) / 36e5, off = b => Math.min(...[2, 3, 4].map(n => Math.abs(t.amount - b.amount / n) / (b.amount / n)));
+  const l = S.tx.filter(b => b.type === 'expense' && !b.bill && !['To people', 'Cash', 'Fees'].includes(b.category) && b.amount >= t.amount && h(b) > -13 && h(b) < 240);
+  const odd = b => off(b) > .07 || h(b) > 37;
+  return l.sort((a, b) => odd(a) - odd(b) || Math.abs(h(a)) - Math.abs(h(b))).slice(0, 25);
+}
+const billPick = t => `<label class="f">Their part of a bill I paid<select data-bill="${esc(t.id)}"><option value="">Choose the bill</option>${billsFor(t).map(b => `<option value="${esc(b.id)}">${esc(b.merchant || b.category)}, ${kt(b.amount)}, ${fmt(b.date, { day: 'numeric', month: 'short' })}</option>`).join('')}<option value="none">A bill that isn't listed</option></select></label>`;
+const partPick = t => `<label class="f">My part of something they paid for<select data-part="${esc(t.id)}"><option value="">Choose what it was</option>${CATS.filter(c => !['To people', 'Cash', 'Fees'].includes(c)).map(c => `<option>${c}</option>`).join('')}</select></label>`;
 function checkCard() {
   const l = checks(); if (!l.length) return '';
   const t = l[skip % l.length], use = {}; S.tx.filter(x => x.type === 'expense' && x.category && !['To people', 'Cash'].includes(x.category)).forEach(x => { use[x.category] = (use[x.category] || 0) + 1; });
   const best = [...new Set([...Object.keys(use).sort((a, b) => use[b] - use[a]), ...CATS])].slice(0, 5);
-  const note = (hide ? t.note.replace(/\d/g, '•') : t.note) || (t.merchant ? 'New shop. What was it?' : 'What was this?');
+  const ask = t.amount === '' ? '' : t.bill, note = (hide ? t.note.replace(/\d/g, '•') : t.note) || (ask === '?sent' ? 'You sent this to a person. What was it for?' : ask === '?got' ? 'A person sent you this. What was it for?' : t.merchant ? 'New shop. What was it?' : 'What was this?');
+  const people = ask === '?sent' ? [['To people', 'Just sent to them']] : [['From people', 'Just sent to me']];
   return `<div class="act" id="act"><div data-id="${esc(t.id)}"><p class="ln"><span>To check: ${l.length}</span><span>${esc(t.bank)}, ${dshort(t.date)}</span></p>
     <h3>${esc(t.merchant || 'Unknown')}</h3>${t.amount === '' ? '' : big(t.amount, 1)}<p class="msg">${esc(note)}</p>${t.text && (t.amount === '' || t.note) ? `<p class="msg" style="border-left:3px solid;padding-left:10px">${esc(hide ? t.text.replace(/\d/g, '•') : t.text)}</p>` : ''}
-    <div class="pick">${t.amount === '' ? `<button data-tx="${esc(t.id)}" style="grid-column:1/-1;text-align:center">Enter the amount</button>` : t.dir === 'in' && t.type !== 'refund' ? INC.slice(0, 3).map(c => `<button data-fix="${esc(c)}">${c}</button>`).join('') : best.map(c => `<button data-fix="${esc(c)}">${c}</button>`).join('')}${t.amount === '' ? '' : `<button class="o" data-tx="${esc(t.id)}">Something else</button>`}${l.length > 1 ? `<button class="o" data-skip style="grid-column:1/-1;text-align:center">Later</button>` : ''}</div></div></div>`;
+    ${ask === '?sent' ? partPick(t) : ask === '?got' ? billPick(t) : ''}<div class="pick">${['?sent', '?got'].includes(ask) ? people.map(([c, n]) => `<button data-fix="${c}">${n}</button>`).join('') : t.amount === '' ? `<button data-tx="${esc(t.id)}" style="grid-column:1/-1;text-align:center">Enter the amount</button>` : t.dir === 'in' && t.type !== 'refund' ? INC.slice(0, 3).map(c => `<button data-fix="${esc(c)}">${c}</button>`).join('') : best.map(c => `<button data-fix="${esc(c)}">${c}</button>`).join('')}${t.amount === '' ? '' : `<button class="o" data-tx="${esc(t.id)}">Something else</button>`}${l.length > 1 ? `<button class="o" data-skip style="grid-column:1/-1;text-align:center">Later</button>` : ''}</div></div></div>`;
 }
 function list() {
   const s = q.toLowerCase().replace(/\s/g, ''), hit = t => !s || [t.merchant, t.category, t.bank, t.amount, t.note].join(' ').toLowerCase().replace(/\s/g, '').includes(s);
-  const l = S.tx.filter(t => (flt === 'all' || (flt === 'review' ? review(t) : flt === 'expense' ? ['expense', 'refund'].includes(t.type) : t.type === flt)) && (!cat || ((t.category || 'No category yet') === cat && t.date.slice(0, 7) === M && spentOf(t))) && hit(t)).sort((a, b) => a.date < b.date ? 1 : -1);
-  let h = '', d = ''; l.slice(0, 250).forEach(t => { const x = t.date.slice(0, 10); if (x !== d) { d = x; const v = sum(l.filter(y => y.date.slice(0, 10) === x), spentOf); h += `<p class="day"><span>${x === today() ? 'Today' : dshort(x)}</span><span>${v ? kt(v) : ''}</span></p>`; } h += payRow(t); });
+  const one = oneSide(), l = S.tx.filter(t => !one.has(t.id) && (t.type !== 'repaid' || s) && (flt === 'all' || (flt === 'review' ? review(t) : flt === 'expense' ? ['expense', 'refund'].includes(t.type) : t.type === flt)) && (!cat || ((t.category || 'No category yet') === cat && t.date.slice(0, 7) === M && spentOf(t))) && hit(t)).sort((a, b) => a.date < b.date ? 1 : -1);
+  let h = '', d = ''; l.slice(0, 250).forEach(t => { const x = t.date.slice(0, 10); if (x !== d) { d = x; const v = sum(l.filter(y => y.date.slice(0, 10) === x), spentOf); h += `<p class="day"><span>${x === today() ? 'Today' : dshort(x)}</span><span>${v ? kt(v) : ''}</span></p>`; } h += payRow(t, one.has(t.id + '|')); });
   return h || `<p class="empty">${flt === 'review' ? 'Nothing to check.' : S.tx.length ? 'No payment matches.' : 'Payments will appear here as your banks send them.'}</p>`;
 }
 function activity() {
@@ -331,7 +370,7 @@ const PAGES = { home, insights, activity, plan }, NAMES = { home: 'Home', insigh
 /* move: 'open' for a new page, 'back' for an earlier month. Otherwise nothing animates. */
 let month = today().slice(0, 7);
 function draw(move, top) {
-  const nm = today().slice(0, 7); if (nm !== month) { if (M === month) { M = nm; day = 0; } month = nm; }
+  const nm = today().slice(0, 7); if (nm !== month) { if (M === month) { M = nm; day = pin = 0; } month = nm; }
   const y = scrollY, k = S ? checks().length : 0, ks = Object.keys(NAMES);
   if (!$('nav').firstChild) $('nav').innerHTML = '<u></u>' + ks.map(t => `<button data-tab="${t}"></button>`).join('');
   [...$('nav').querySelectorAll('button')].forEach(b => { const t = b.dataset.tab; b.innerHTML = NAMES[t] + (t === 'activity' && k ? `<sup aria-label="${k} to check">${k}</sup>` : ''); tab === t ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
@@ -351,7 +390,7 @@ let nt; function note(t, acts = []) {
 /* ---- changes: shown at once, kept on this device until the sheet confirms them, sent one by one ---- */
 const QK = 'tiyn-unsent-' + ME, pending = []; let pumping = null, epoch = 0;
 const saveQ = () => store.set(QK, pending.length ? JSON.stringify(pending.map(({ action, x, what }) => ({ action, x, what }))) : null);
-const replay = () => { S = structuredClone(base); pending.forEach(o => apply(S, o)); };
+const replay = () => { S = structuredClone(base); pending.forEach(o => apply(S, o)); tally(); };
 const typing = () => $('dlg').open || document.activeElement?.id === 'q';
 const unsent = () => `${pending.length} ${pending.length === 1 ? 'change' : 'changes'} not saved yet`;
 function change(action, x, what) {
@@ -382,10 +421,13 @@ function apply(S, { action, x }) {
   const side = t => ['income', 'refund'].includes(t) ? 'in' : 'out';
   if (action === 'saveTx') {
     const t = S.tx.find(t => String(t.id) === String(x.tx.id)); if (!t) return; const was = t.merchant;
+    const person = ['?sent', 'sent'].includes(t.bill) || t.category === 'To people';
+    if (x.tx.type !== 'expense') S.tx.filter(y => y.type === 'repaid' && y.bill === t.id).forEach(y => Object.assign(y, { type: 'income', category: '', bill: '?got', note: '' }));
     if (x.tx.type === 'ignore') { S.tx.splice(S.tx.indexOf(t), 1); return; }
-    Object.assign(t, { type: x.tx.type, amount: x.tx.amount, merchant: x.tx.merchant, category: x.tx.category, note: x.tx.note || '', dir: ['review', 'transfer'].includes(x.tx.type) ? t.dir : side(x.tx.type) });
-    if (x.tx.remember) S.tx.filter(y => y !== t && y.merchant === was && review(y) && y.amount !== '').forEach(y => Object.assign(y, { type: t.type, category: t.category, merchant: t.merchant, note: '', dir: t.dir }));
+    Object.assign(t, { type: x.tx.type, amount: x.tx.amount, merchant: x.tx.merchant, category: x.tx.category, note: x.tx.note || '', dir: ['review', 'transfer'].includes(x.tx.type) ? t.dir : side(x.tx.type), bill: x.tx.ask || (person && x.tx.type === 'expense' ? 'sent' : '') });
+    if (x.tx.remember) S.tx.filter(y => y !== t && y.merchant === was && review(y) && y.amount !== '').forEach(y => Object.assign(y, { type: t.type, category: t.category, merchant: t.merchant, note: '', dir: t.dir, bill: t.bill }));
   }
+  if (action === 'share') { const t = S.tx.find(t => String(t.id) === String(x.id)); if (t) Object.assign(t, { type: x.bill ? 'repaid' : 'income', category: '', note: '', bill: x.bill || '?got' }); }
   if (action === 'addTx' && !S.tx.some(t => t.id === x.tmp)) S.tx.push({ ...x.tx, id: x.tmp, dir: side(x.tx.type), source: 'you', note: '', text: '' });
   if (action === 'setBalance') Object.assign(S.accounts.find(y => y.name === x.name) || {}, { balance: x.balance, asOf: x.at || almaty() });
   if (action === 'tick') { const p = S.plan.find(p => p.id === x.id); if (p) p.done = x.done ? x.at : ''; }
@@ -401,13 +443,21 @@ async function swap(fn) {
 }
 /* One tap on a category fixes a payment. The note then offers to remember the shop, or to undo. */
 function fix(t, to) {
-  const old = { id: t.id, type: t.type, amount: t.amount, merchant: t.merchant, category: t.category, note: t.note }, name = to.merchant || t.merchant || 'Payment', tx = { ...old, ...to, note: '', remember: false };
-  const go = () => change('saveTx', { tx }, name), auto = t.source === 'auto' && t.merchant.length > 2 && to.type !== 'transfer';
-  const undo = () => { change('saveTx', { tx: { ...old, note: old.note || 'Undone. What was it?', type: old.category || old.type === 'transfer' ? old.type : 'review' } }, name); draw(); note('Undone'); };
+  const old = { id: t.id, type: t.type, amount: t.amount, merchant: t.merchant, category: t.category, note: t.note }, ask = ['?sent', '?got'].includes(t.bill) ? t.bill : '', name = to.merchant || t.merchant || 'Payment', tx = { ...old, ...to, note: '', remember: false };
+  const go = () => change('saveTx', { tx }, name), auto = t.source === 'auto' && t.merchant.length > 2 && to.type !== 'transfer' && ask !== '?sent';
+  const undo = () => { if (old.type === 'repaid') change('share', { id: old.id, bill: t.bill }, name); else change('saveTx', { tx: ask ? { ...old, ask } : { ...old, note: old.note || 'Undone. What was it?', type: old.category || old.type === 'transfer' ? old.type : 'review' } }, name); draw(); note('Undone'); };
   const always = () => { change('saveTx', { tx: { ...tx, merchant: old.merchant, was: old.merchant, remember: true } }, name); draw(); note(`${name} will always be ${tx.category}`, [['Undo', () => { change('forget', { match: old.merchant }, 'The undo'); draw(); note(`${name} is no longer remembered`); }]]); };
   $('dlg').open && $('dlg').close();
   const same = $('act')?.firstChild.dataset.id === String(t.id); same ? swap(go) : (go(), draw());
   note(`${name}: ${tx.category}`, [...(auto ? [['Always', always]] : []), ['Undo', undo]]);
+}
+/* Marks money from a friend as their part of a bill, or takes it off again. */
+function share(t, bill) {
+  const old = { id: t.id, type: t.type, amount: t.amount, merchant: t.merchant, category: t.category, note: t.note }, was = t.bill, name = t.merchant || 'Payment', b = S.tx.find(x => String(x.id) === bill), go = () => change('share', { id: t.id, bill }, name);
+  const undo = () => { if (was === '?got' || old.type === 'repaid') change('share', { id: t.id, bill: old.type === 'repaid' ? was : '' }, name); else change('saveTx', { tx: old }, name); draw(); note('Undone'); };
+  $('dlg').open && $('dlg').close();
+  $('act')?.firstChild.dataset.id === String(t.id) ? swap(go) : (go(), draw());
+  note(!bill ? `${name}: moved to the payments to check` : b ? `${name}: part of ${b.merchant || b.category}. Only your part counts as spent` : `${name}: not counted`, [['Undo', undo]]);
 }
 function tick(id, on) {
   const p = S.plan.find(x => x.id === id); if (!p || !!p.done === on) return;
@@ -420,10 +470,14 @@ function tick(id, on) {
 let ed = null, orig = null;
 function editTx(t) {
   orig = t || null; ed = t ? { ...t } : { type: 'expense', bank: 'Cash', category: '', merchant: '', amount: '', text: '' };
+  const mates = t?.type === 'expense' ? S.tx.filter(y => y.type === 'repaid' && y.bill === t.id) : [], bill = t?.type === 'repaid' && S.tx.find(y => y.id === t.bill);
+  if (ed.type === 'repaid') ed.type = 'income';
   if (ed.type === 'review') ed.type = ed.dir === 'in' ? 'income' : 'expense';
   $('dlg').innerHTML = `<form method="dialog"><h2 id="dt">${t ? esc(t.merchant || 'Unknown') : 'Add a payment'}</h2>${t ? `<p class="s" style="margin-top:-10px">${esc(t.bank)}, ${dshort(t.date)}</p>` : ''}
     ${t?.text ? `<p class="msg2">${esc(hide ? t.text.replace(/\d/g, '•') : t.text)}</p>` : ''}${t && review(t) && t.note ? `<p class="s">${esc(hide ? t.note.replace(/\d/g, '•') : t.note)}</p>` : ''}
-    <label class="f">Amount, ₸<input class="amt" id="ea" inputmode="decimal" autocomplete="off" value="${esc(ed.amount === '' ? '' : plain(ed.amount))}"></label>
+    ${mates.length ? `<div class="shared"><p><span>Group payment. Your part</span><b>${kt(spentOf(t))}</b></p>${mates.map(y => `<p><span>${esc(y.merchant || 'Unknown')} paid back ${kt(y.amount)}</span><button type="button" class="lnk" data-unshare="${esc(y.id)}">Not part</button></p>`).join('')}</div>` : ''}
+    ${t?.type === 'repaid' ? `<div class="shared"><p><span>${bill ? 'Part of ' + esc(bill.merchant || bill.category) + ', ' + kt(bill.amount) : 'A friend\'s part of a bill'}. Not counted.</span><button type="button" class="lnk" data-unshare="${esc(t.id)}">Not part</button></p></div>` : t && t.dir === 'in' && t.type !== 'transfer' && t.amount !== '' ? billPick(t) : ''}
+    <label class="f">${mates.length ? 'Full amount' : 'Amount'}, ₸<input class="amt" id="ea" inputmode="decimal" autocomplete="off" value="${esc(ed.amount === '' ? '' : plain(ed.amount))}"></label>
     <div class="seg" id="ty" role="group" aria-label="Type" style="margin-top:-6px"></div><div class="cats" id="ec"></div>
     <label class="f">Name<input id="en" autocomplete="off" value="${esc(ed.merchant)}"></label>
     ${t ? '' : `<div class="two"><label class="f">Paid from<select id="eb">${BANKS.map(b => `<option${b === 'Cash' ? ' selected' : ''}>${b}</option>`).join('')}</select></label><label class="f">Date<input id="ed" type="date" value="${today()}" max="${today()}"></label></div>`}
@@ -453,7 +507,7 @@ async function call(action, extra) {
 function take(j, ep = epoch) { base = j; at = Date.now(); state = ''; if (ME && ep === epoch) { const from = mshift(today().slice(0, 7), -1); store.set(CK, JSON.stringify({ who: ME, at, data: { ...j, tx: j.tx.filter(t => t.date >= from).map(({ text, ...t }) => t) } })); } replay(); }
 let loading = false;
 async function load(first) {
-  if (!LIVE) { base = demo(); S = structuredClone(base); return draw('open'); }
+  if (!LIVE) { base = demo(); S = structuredClone(base); tally(); return draw('open'); }
   if (loading) return; loading = true;
   if (first) { try { const w = JSON.parse(store.get(QK)); if (ME && Array.isArray(w)) pending.push(...w); } catch {} try { const c = JSON.parse(store.get(CK)); if (ME && c?.who === ME) { base = c.data; at = c.at; replay(); } else if (c) store.set(CK, null); } catch {} draw(S ? 'open' : ''); }
   const had = !!S;
@@ -470,18 +524,19 @@ async function load(first) {
 /* ---- taps ---- */
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
-  if (d.tab) { if (tab === d.tab && !cat) return scrollTo({ top: 0, behavior: calm() ? 'auto' : 'smooth' }); tab = d.tab; cat = q = ''; flt = 'all'; day = skip = 0; draw('open', true); }
+  if (d.tab) { if (tab === d.tab && !cat) return scrollTo({ top: 0, behavior: calm() ? 'auto' : 'smooth' }); tab = d.tab; cat = q = ''; flt = 'all'; day = pin = skip = 0; draw('open', true); }
   else if (d.go) { tab = d.go; cat = q = ''; flt = 'all'; draw('open', true); }
-  else if (d.m) { M = mshift(M, +d.m); day = 0; draw(d.m < 0 ? 'back' : 'open'); }
+  else if (d.m) { M = mshift(M, +d.m); day = pin = 0; draw(d.m < 0 ? 'back' : 'open'); }
   else if ('eye' in d) { hide = !hide; store.set(HK, hide ? '1' : null); draw(); document.querySelector('[data-eye]')?.focus({ preventScroll: true }); }
   else if (d.cat) { tab = 'activity'; cat = d.cat; flt = 'all'; q = ''; draw('open', true); }
-  else if (d.f) { flt = d.f; const x = document.querySelector('.seg').scrollLeft; draw(); document.querySelector('.seg').scrollLeft = x; } else if ('nocat' in d) { cat = ''; draw(); }
+  else if (d.f) { flt = d.f; const x = document.querySelector('.seg').scrollLeft; draw(); document.querySelector('.seg').scrollLeft = x; } else if ('unpin' in d) { hold(0); $('stair')?.focus({ preventScroll: true }); } else if ('nocat' in d) { cat = ''; draw(); }
   else if (d.fix) { const t = S.tx.find(t => String(t.id) === $('act').firstChild.dataset.id); if (t && review(t) && !moving) fix(t, { type: t.type === 'refund' ? 'refund' : t.dir === 'in' ? 'income' : 'expense', category: d.fix }); }
   else if ('skip' in d) { if (!moving) swap(() => { skip++; }); }
   else if (d.tx) editTx(S.tx.find(t => String(t.id) === d.tx)); else if ('add' in d) editTx();
   else if (d.done) tick(d.done, true); else if (d.acc) editAcc(S.accounts.find(a => a.name === d.acc));
   else if (d.ty) { ed.type = d.ty; ed.category = ''; chips(); }
   else if (d.ec) { ed.category = d.ec; chips(); if (orig) { const x = fields(); if (x) fix(orig, x); } }
+  else if (d.unshare) share(S.tx.find(t => String(t.id) === d.unshare), '');
   else if ('close' in d) $('dlg').close();
   else if ('ignore' in d) { const t = orig; $('dlg').close(); change('saveTx', { tx: { id: t.id, type: 'ignore', amount: t.amount, merchant: t.merchant, category: '' } }, t.merchant || 'Payment'); draw(); note('Removed from your payments'); }
   else if ('home' in d) tg.addToHomeScreen(); else if ('full' in d) tg.requestFullscreen?.(); else if ('retry' in d) load();
@@ -498,15 +553,20 @@ $('dlg').addEventListener('submit', e => {
   change('addTx', { tmp: 'n' + Date.now(), tx: { ...x, bank: $('eb').value, date: dt + (dt === today() ? almaty().slice(10) : 'T12:00:00') } }, x.merchant || 'Payment'); draw(); note('Added');
 });
 document.addEventListener('input', e => { if (e.target.id === 'q') { q = e.target.value; $('list').innerHTML = list(); } });
-document.addEventListener('change', e => { const i = e.target.dataset.step; if (i) tick(i, e.target.checked); });
+document.addEventListener('change', e => { const { bill, part } = e.target.dataset, v = e.target.value, pt = v && !moving && (bill || part) && S.tx.find(t => String(t.id) === (bill || part)); if (pt) { bill ? share(pt, v) : fix(pt, { type: 'expense', category: v }); return; } const i = e.target.dataset.step; if (i) tick(i, e.target.checked); });
 /* Slide or tap across the staircase to read one day. Tap the same day again to go back. */
 let down = 0, over = false; const pickDay = (e, el) => { const r = el.getBoundingClientRect(); return Math.min(dayNow(), Math.max(1, Math.ceil((e.clientX - r.left) / r.width * mdays(M)))); };
 const showDay = n => { if (n === day) return; day = n; const keep = document.activeElement?.id === 'stair', y = document.createElement('div'); y.innerHTML = stair(); $('stair').innerHTML = y.firstChild.innerHTML; for (const a of ['aria-valuenow', 'aria-valuetext']) $('stair').setAttribute(a, y.firstChild.getAttribute(a)); $('line').innerHTML = line(); if (keep) $('stair').focus(); };
+function hold(n) {
+  pin = n; showDay(n); const el = $('side'); if (!el) return; el.innerHTML = side(inMonth(M), checks().length);
+  if (!calm()) el.animate({ transform: ['translateX(14px)', 'none'], opacity: [.4, 1] }, { duration: 180, easing: 'ease-out' });
+}
+document.addEventListener('click', e => { const el = e.target.closest?.('#stair'); if (el && e.pointerType === 'mouse') { const n = pickDay(e, el); hold(n === pin ? 0 : n); } });
 document.addEventListener('pointerdown', e => { const el = e.target.closest?.('#stair'); if (el && e.pointerType !== 'mouse') { const n = pickDay(e, el); down = n === day ? -1 : n; } });
-document.addEventListener('pointermove', e => { const el = $('stair'); if (e.pointerType === 'mouse') { const on = !!e.target.closest?.('#stair'); if (on) showDay(pickDay(e, el)); else if (over && el) showDay(0); over = on; return; } if (down && e.buttons && el) { const n = pickDay(e, el); if (n !== day && (down !== -1 || n !== day)) { down = n; showDay(n); } } });
-document.addEventListener('pointerup', e => { if (down && e.target.closest?.('#stair')) showDay(down === -1 ? 0 : pickDay(e, $('stair'))); down = 0; });
-document.addEventListener('pointercancel', () => { down = 0; });
-document.addEventListener('keydown', e => { if (e.target.id !== 'stair') return; const k = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key]; if (k) { e.preventDefault(); showDay(Math.min(dayNow(), Math.max(0, day + k))); } else if (e.key === 'Escape') showDay(0); });
+document.addEventListener('pointermove', e => { const el = $('stair'); if (e.pointerType === 'mouse') { const on = !!e.target.closest?.('#stair'); if (on) showDay(pickDay(e, el)); else if (over && el) showDay(pin); over = on; return; } if (down && e.buttons && el) { const n = pickDay(e, el); if (n !== day && (down !== -1 || n !== day)) { down = n; showDay(n); } } });
+document.addEventListener('pointerup', e => { if (down && $('stair')) hold(down === -1 ? 0 : e.target.closest?.('#stair') ? pickDay(e, $('stair')) : day); down = 0; });
+document.addEventListener('pointercancel', () => { if (down && $('stair')) showDay(pin); down = 0; });
+document.addEventListener('keydown', e => { if (e.target.id !== 'stair') return; const k = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key]; if (k) { e.preventDefault(); hold(Math.min(dayNow(), Math.max(0, day + k))); } else if (e.key === 'Escape') hold(0); });
 let rw = innerWidth; addEventListener('resize', () => { if (innerWidth !== rw) { rw = innerWidth; if (S && !typing()) draw(); } });
 
 /* ---- demo data, invented ---- */
@@ -516,9 +576,12 @@ function demo() {
   const P = [['Corner Coffee', 'Cafes', 1400, 3200, 'Forte', .55], ['Noodle House', 'Cafes', 2800, 6500, 'Kaspi', .22], ['Green Basket', 'Supermarkets', 2500, 11000, 'Alatau', .38], ['City Taxi', 'Taxi', 700, 2400, 'Freedom', .4], ['Bus card', 'Transport', 200, 600, 'Kaspi', .25], ['Online market', 'Marketplaces', 3000, 14000, 'Kaspi', .08], ['Film Hall', 'Fun', 2500, 5000, 'Forte', .07]];
   for (const k of [-2, -1, 0]) { const m = mshift(cur, k);
     for (let d = 1; d <= mdays(m); d++) for (const [n, c, lo, hi, b, p] of P) if (R() < p) add(`${m}-${pad(d)}T${pad(9 + Math.floor(R() * 12))}:15:00`, b, 'expense', Math.round((lo + R() * (hi - lo)) / 10) * 10, n, c);
-    add(m + '-01T10:00:00', 'Alatau', 'income', 210000, 'Salary', 'Salary'); add(m + '-10T10:00:00', 'Forte', 'income', 60000, 'Lessons', 'Tutoring'); add(m + '-14T10:00:00', 'Kaspi', 'refund', 3500, 'Online market', 'Marketplaces', { dir: 'in' });
+    add(m + '-01T10:00:00', 'Alatau', 'income', 210000, 'Salary', 'Salary'); add(m + '-10T10:00:00', 'Forte', 'income', 60000, 'Side job', 'Other income'); add(m + '-14T10:00:00', 'Kaspi', 'refund', 3500, 'Online market', 'Marketplaces', { dir: 'in' });
     add(m + '-03T12:00:00', 'Freedom', 'expense', 9900, 'Streaming and apps', 'Subscriptions'); add(m + '-05T12:00:00', 'Alatau', 'transfer', 50000, 'Alatau to Freedom', 'Own accounts'); add(m + '-05T12:01:00', 'Freedom', 'transfer', 50000, 'Alatau to Freedom', 'Own accounts', { dir: 'in' }); }
   const td = now.slice(0, 10); add(td + 'T00:05:00', 'Kaspi', 'expense', 4200, 'ИП Әділет Қ.', ''); add(td + 'T00:06:00', 'Freedom', 'review', '', 'APPSTORE', '', { note: 'Charged $4.99. Enter the amount in tenge.' }); add(td + 'T00:04:00', 'Forte', 'expense', 2750, 'TOO DEMO NEIGHBOURHOOD BAKERY AND COFFEE N 14', '');
+  const yd = D(td); yd.setUTCDate(yd.getUTCDate() - 1); const y = yd.toISOString().slice(0, 10), bill = 'd' + tx.length;
+  add(y + 'T20:30:00', 'Forte', 'expense', 24000, 'Grill Garden', 'Cafes'); ['Friend A.', 'Friend B.', 'Friend C.'].forEach((n, i) => add(y + 'T21:1' + i + ':00', 'Kaspi', 'repaid', 6000, n, '', { dir: 'in', bill }));
+  add(y + 'T13:00:00', 'Kaspi', 'expense', 3200, 'Friend D.', '', { bill: '?sent' }); add(y + 'T14:00:00', 'Kaspi', 'income', 1900, 'Friend E.', '', { dir: 'in', bill: '?got' });
   const at = k => { const d = D(td); d.setUTCDate(d.getUTCDate() + k); return d.toISOString().slice(0, 10); };
   return { tx, accounts: [['Freedom card', 'Freedom', 108000, true, 100000, 'Has a daily minimum'], ['Forte card', 'Forte', 24000, true, '', 'Cafes'], ['Kaspi card', 'Kaspi', 15000, true, '', 'QR payments'], ['Savings deposit', 'Alatau', 180000, false, '', 'Take out any time']].map(([name, bank, balance, card, floor, detail]) => ({ name, bank, balance, card, floor, detail, asOf: now })),
     bills: [{ name: 'Phone plan', amount: 4500, currency: 'KZT', day: 12, from: 'Kaspi card', start: '', end: '' }, { name: 'AI subscription', amount: 20, currency: 'USD', day: 20, from: 'Freedom card', start: '', end: '' }],
