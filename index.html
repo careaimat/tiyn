@@ -19,7 +19,9 @@ const HOST_URL = 'https://script.google.com/macros/s/AKfycbwsTas04beS8Jtc1yvwCiI
 const TEMPLATE_URL = 'https://docs.google.com/spreadsheets/d/1_gXcsCTYj2xFcYet-HDbLwVmwnbVjYq1DiE6WyYFioA/copy';
 const SHORTCUT_URL = 'https://www.icloud.com/shortcuts/0cfa2ff1bee44ce5b57093337b02b5dd';
 </script>
-<script src="ru.js?v=2"></script>
+<script src="ru.js?v=3"></script>
+<script src="brands.js?v=1"></script>
+<script src="places.js?v=1"></script>
 <style>
 :root{color-scheme:light;--bg:#fff;--ink:#111;--soft:#5b5b57;--plane:#ecece8;--mid:#b9b9b3;--line:#dcdcd8;--y:#ffe600;--bad:#b3261e;--pad:18px;--in:18px;
 /* notch, home bar and, in fullscreen, Telegram's own buttons */
@@ -169,7 +171,7 @@ dialog[open]{animation:up .24s cubic-bezier(.2,.8,.2,1)}
 const $ = i => document.getElementById(i), tg = window.Telegram?.WebApp;
 const LIVE = !!(API_URL && tg?.initData), ME = String(tg?.initDataUnsafe?.user?.id || ''), CK = 'tiyn-v2', HK = 'tiyn-hide', FK = 'tiyn-linked-' + ME, START = String(tg?.initDataUnsafe?.start_param || '');
 /* Categories. SEP joins levels: Family > Son. FEW is what everyone sees, KNOWN appears once it is used, the rest is yours. */
-const SEP = ' > ', FEW = ['Supermarkets','Cafes','Transport','Health','Clothes','Bills','Fun','Other'], KNOWN = [...FEW,'Taxi','Marketplaces','Subscriptions','Beauty','Fees','To people','Cash'];
+const SEP = ' > ', FEW = ['Supermarkets','Cafes','Transport','Health','Clothes','Bills','Fun','Other'], KNOWN = [...FEW,'Taxi','Marketplaces','Subscriptions','Beauty','Home and tech','Kids','Fees','To people','Cash'];
 const INC = ['Salary','From people','Cashback and interest','Other income'];
 const BANKS = ['Forte','Freedom','Alatau','Kaspi','BCC','Halyk','Otbasy','Cash'];
 const TYPES = [['expense','Spent'],['income','Earned'],['refund','Refund'],['transfer','Own transfer']];
@@ -278,7 +280,7 @@ function money(t) {
   if (t.amount === '') return '<span class="a">? ₸</span>';
   return t.type === 'income' ? `<span class="a"><span class="in">+${kt(t.amount)}</span></span>` : t.type === 'refund' ? `<span class="a">↩ +${kt(t.amount)}</span>` : t.type === 'transfer' ? `<span class="a">⇄ ${kt(t.amount)}</span>` : `<span class="a">${kt(spentOf(t))}</span>`;
 }
-const payRow = (t, both, sub) => `<button class="pay${t.type === 'transfer' ? ' own' : ''}" data-tx="${esc(t.id)}"><b>${esc(N(t.merchant) || cn(t.category) || L('Unknown'))}</b>${money(t)}<span class="s">${review(t) ? `<span class="late">${L('Check this')}</span>` : t.type === 'transfer' ? L('Own transfer') : t.type === 'repaid' ? L('Friend\'s part, not counted') : esc(cn(t.category) || L(NONE)) + (sub || got(t) ? '. ' + (sub || L('Group payment, {0} in full', kt(t.amount))) : t.bill === 'sent' && top1(t.category) !== 'To people' ? '. ' + L('My part, sent to them') : '')}</span><span class="s" style="text-align:right">${both === true ? '' : esc(L(t.bank))}</span></button>`;
+const payRow = (t, both, sub) => `<button class="pay${t.type === 'transfer' ? ' own' : ''}" data-tx="${esc(t.id)}"><b>${esc(N(t.merchant) || cn(t.category) || L('Unknown'))}</b>${money(t)}<span class="s">${review(t) ? `<span class="late">${L('Check this')}</span>` : t.type === 'transfer' ? L('Own transfer') : t.type === 'repaid' ? L('Friend\'s part, not counted') : esc(cn(t.category) || L(NONE)) + (t.guess ? ' (' + L('guess') + ')' : '') + (sub || got(t) ? '. ' + (sub || L('Group payment, {0} in full', kt(t.amount))) : t.bill === 'sent' && top1(t.category) !== 'To people' ? '. ' + L('My part, sent to them') : '')}</span><span class="s" style="text-align:right">${both === true ? '' : esc(L(t.bank))}</span></button>`;
 const num2 = d => `<span class="n">${fmt(d, { day: 'numeric' })}<small>${fmt(d, { month: 'short' })}, ${fmt(d, { weekday: 'short' })}</small></span>`;
 const ways = p => p.from || p.to ? `<span class="ways">${p.from ? `<span>${L('From')}</span><span>${esc(p.from)}</span>` : ''}${p.to ? `<span>${L('To')}</span><span>${esc(p.to)}</span>` : ''}</span>` : '';
 const lnk = (a, t) => `<button type="button" class="lnk" ${a}>${t}</button>`;
@@ -427,7 +429,7 @@ function plan() {
 /* ---- settings ---- */
 const cashSets = () => { const o = {}; S.cashback.forEach(c => { const k = String(c.month).slice(0, 7) + '|' + c.bank; (o[k] ||= []).push(c); }); return Object.entries(o).sort((a, b) => a[0] < b[0] ? 1 : -1); };
 function catTree(kind) {
-  const P = S.cats.filter(c => c.kind === kind).map(c => c.path).sort((a, b) => a.localeCompare(b)), all = [...new Set(P.flatMap(p => p.split(SEP).map((_, i, a) => a.slice(0, i + 1).join(SEP))))].sort((a, b) => a.localeCompare(b));
+  const P = S.cats.filter(c => c.kind === kind && ![...KNOWN, ...INC].includes(c.path)).map(c => c.path).sort((a, b) => a.localeCompare(b)), all = [...new Set(P.flatMap(p => p.split(SEP).map((_, i, a) => a.slice(0, i + 1).join(SEP))))].sort((a, b) => a.localeCompare(b));
   return all.map(p => { const d = p.split(SEP).length - 1; return P.includes(p) ? `<button class="lv" style="--d:${d}" data-catid="${esc(p)}" data-kind="${kind}"><span>${d ? '└ ' : ''}${esc(leaf(p))}</span><span class="s">${L('Change')}</span></button>` : `<p class="lv" style="--d:${d}"><span>${esc(leaf(p))}</span></p>`; }).join('');
 }
 function settings() {
@@ -444,6 +446,7 @@ function settings() {
     ${rules.length ? `<details style="border-top:1px solid var(--line);margin-top:20px"><summary style="min-height:48px;padding-top:12px;cursor:pointer">${L('Always the same category: {0}', rules.length)}</summary>${rules.map(r => `<div class="pay"><b>${esc(N(r.match))}</b><button class="lnk" data-unrule="${esc(r.match)}">${L('Forget')}</button><span class="s" style="grid-column:1/-1">${esc(r.category ? cn(r.category) : L((TYPES.find(t => t[0] === r.type) || ['', 'Not a payment'])[1]))}</span></div>`).join('')}</details>` : ''}
     ${H('Getting payments')}<div class="end" style="margin-top:0">${LIVE ? lnk('data-import', L('Import statement')) + lnk('data-phone', L('Automatic payments from iPhone')) : `<p class="s">${L('Not in the demo.')}</p>`}${sortLink()}</div>${raw.length ? `<p class="s">${L('Reading rules not yet proven with real messages: {0}.', esc(raw.join(', ')))}</p>` : ''}
     ${H('Your name in bank messages')}<p class="s">${L('Tiyn uses it to see transfers between your own accounts. It is filled in from your statements.')}</p>${lnk('data-names', S.settings.names ? esc(S.settings.names) : '+ ' + L('Add your name'))}
+    <p class="s" style="margin-top:40px">${L('Shop names in Astana')}: © OpenStreetMap contributors, © Overture Maps Foundation</p>
     ${LIVE ? `${H('This app')}<div class="end" style="margin-top:0">${ver8 ? lnk('data-home', L('Add Tiyn to home screen')) : ''}${!wide() && /desktop|macos|web/.test(tg.platform || '') && ver8 ? lnk('data-full', L('Use the full screen')) : ''}${lnk('data-erase', `<span class="late">${L('Erase my data')}</span>`)}${lnk('data-wipe', L('Clear the copy saved on this device'))}${conn ? lnk('data-leave', conn.kind === 'host' ? L('Sign out on my devices') : L('Disconnect my sheet')) : ''}${conn?.kind === 'host' ? lnk('data-deleteme', `<span class="late">${L('Delete everything and leave')}</span>`) : ''}</div>` : ''}`);
 }
 
@@ -476,7 +479,9 @@ let nt; function note(t, acts = []) {
 const QK = 'tiyn-unsent-' + ME, pending = []; let pumping = null, epoch = 0;
 const saveQ = () => store.set(QK, pending.length ? JSON.stringify(pending.map(({ action, x, what }) => ({ action, x, what }))) : null);
 const whole = j => { j.old = !j.settings; j.settings ||= {}; j.cats ||= []; j.rules ||= []; return j; };
-const replay = () => { S = structuredClone(base); pending.forEach(o => apply(S, o)); tally(); };
+/* Known shops get their category on screen (brands.js), and small places in Astana get a guess that says so (places.js). The sheet keeps only what the script read or you chose, so a better list also improves old payments. */
+const known = () => { const f = window.TIYN_BRAND, p = window.TIYN_PLACE, seen = {}; if (f || p) S.tx.forEach(t => { if (!t.category && ['expense', 'refund', 'review'].includes(t.type) && (t.dir !== 'in' || t.type === 'refund') && !['?sent', '?got', 'sent'].includes(t.bill) && t.merchant) { const [c, g] = seen[t.merchant] ??= (b => b ? [b, false] : [p?.(t.merchant) || '', true])(f?.(t.merchant)); if (c) { t.category = c; t.guess = g; } } }); };
+const replay = () => { S = structuredClone(base); pending.forEach(o => apply(S, o)); known(); tally(); };
 const typing = () => $('dlg').open || document.activeElement?.id === 'q';
 const unsent = () => L('Not saved yet: {0}', cnt(pending.length, 'change'));
 const NEW = ['saveAccount', 'saveBill', 'savePlan', 'saveCash', 'saveCat', 'setting'];
@@ -515,7 +520,7 @@ function apply(S, { action, x }) {
     const person = ['?sent', 'sent'].includes(t.bill) || t.category === 'To people';
     if (x.tx.type !== 'expense') S.tx.filter(y => y.type === 'repaid' && y.bill === t.id).forEach(y => Object.assign(y, { type: 'income', category: '', bill: '?got', note: '' }));
     if (x.tx.type === 'ignore') { S.tx.splice(S.tx.indexOf(t), 1); return; }
-    Object.assign(t, { type: x.tx.type, amount: x.tx.amount, merchant: x.tx.merchant, category: x.tx.category, note: x.tx.note || '', dir: ['review', 'transfer'].includes(x.tx.type) ? t.dir : side(x.tx.type), bill: x.tx.ask || (person && x.tx.type === 'expense' ? 'sent' : '') });
+    Object.assign(t, { guess: false, type: x.tx.type, amount: x.tx.amount, merchant: x.tx.merchant, category: x.tx.category, note: x.tx.note || '', dir: ['review', 'transfer'].includes(x.tx.type) ? t.dir : side(x.tx.type), bill: x.tx.ask || (person && x.tx.type === 'expense' ? 'sent' : '') });
     learn(S, t.category, t.type);
     const al = typeof x.tx.always === 'string' ? x.tx.always : x.tx.remember ? t.category : null; if (al === null) return;
     S.rules = S.rules.filter(r => r.match.toLowerCase() !== was.toLowerCase()); if (!al) return;
@@ -612,7 +617,7 @@ function editTx(t, sorting) {
   if (ed.type === 'review') ed.type = ed.dir === 'in' ? 'income' : 'expense';
   ed.path = ed.type !== 'transfer' && ed.category ? ed.category.split(SEP) : []; ed.sort = !!sorting; ed.adding = false; ed.always = keptDepth();
   $('dlg').innerHTML = `<form method="dialog" id="tf"><h2 id="dt">${t ? esc(N(t.merchant) || L('Unknown')) : L('Add a payment')}</h2>${t ? `<p class="s" style="margin-top:-10px">${sorting ? `${cnt(same.length, 'payment')}, ${kt(sum(same, y => +y.amount || 0))}` : `${esc(L(t.bank))}, ${dshort(t.date)}`}</p>` : ''}
-    ${t?.text ? `<p class="msg2">${esc(hide ? t.text.replace(/\d/g, '•') : t.text)}</p>` : ''}${t && review(t) && t.note ? `<p class="s">${esc(hide ? N(t.note).replace(/\d/g, '•') : N(t.note))}</p>` : ''}
+    ${t?.text ? `<p class="msg2">${esc(hide ? t.text.replace(/\d/g, '•') : t.text)}</p>` : ''}${t?.guess ? `<p class="s">${L('The category is a guess from the shop\'s name. Press Save if it is right.')}</p>` : ''}${t && review(t) && t.note ? `<p class="s">${esc(hide ? N(t.note).replace(/\d/g, '•') : N(t.note))}</p>` : ''}
     ${mates.length ? `<div class="shared"><p><span>${L('Group payment. Your part')}</span><b>${kt(spentOf(t))}</b></p>${mates.map(y => `<p><span>${L('{0} paid back {1}', esc(N(y.merchant) || L('Unknown')), kt(y.amount))}</span><button type="button" class="lnk" data-unshare="${esc(y.id)}">${L('Not part')}</button></p>`).join('')}</div>` : ''}
     ${t?.type === 'repaid' ? `<div class="shared"><p><span>${bill ? L('Part of {0}. Not counted.', esc(N(bill.merchant) || cn(bill.category)) + ', ' + kt(bill.amount)) : L('A friend\'s part of a bill. Not counted.')}</span><button type="button" class="lnk" data-unshare="${esc(t.id)}">${L('Not part')}</button></p></div>` : t && t.dir === 'in' && t.type !== 'transfer' && t.amount !== '' && !sorting ? billPick(t) : ''}
     <label class="f"${sorting ? ' hidden' : ''}>${mates.length ? L('Full amount') : L('Amount')}, ₸<input class="amt" id="ea" inputmode="decimal" autocomplete="off" value="${esc(ed.amount === '' ? '' : plain(ed.amount))}"></label>
@@ -757,8 +762,8 @@ async function addPdf(b) {
   try {
     const j = await call('importTx', { bank: r.bank, acc: r.acc, me: r.me, rows: r.rows.map(({ id, date, amount, kind, merchant, mcc, fx }) => ({ id, date, amount, kind, merchant, mcc, fx })) }), d = j.did;
     if (!d) throw Object.assign(new Error(L('Your script is an older version without this feature. Update it first.')), { stay: true });
-    turn++; take(j); pdf = null; ok = true; if (!d.added && !d.filled) h = L('Nothing new');
-    t = `<div class="facts"><p>${L('Added: {0}', `<b>${d.added}</b>`)}</p>${d.already ? `<p>${L('Already here: {0}', `<b>${d.already}</b>`)}</p>` : ''}${d.filled ? `<p>${L('Missing amounts filled in: {0}', `<b>${d.filled}</b>`)}</p>` : ''}${d.account ? `<p>${L('New account: {0}', `<b>${esc(d.account)}</b>`)}</p>` : ''}</div>${d.unsorted ? `<p class="s" style="border-top:1px solid var(--line);padding-top:12px">${L('Payments without a category: {0}. You don\'t have to do anything. To sort them by shop, open Activity.', d.unsorted)}</p>` : ''}`;
+    turn++; take(j); pdf = null; ok = true; const left = d.unsorted && Math.min(d.unsorted, S.tx.filter(loose).length); if (!d.added && !d.filled) h = L('Nothing new');
+    t = `<div class="facts"><p>${L('Added: {0}', `<b>${d.added}</b>`)}</p>${d.already ? `<p>${L('Already here: {0}', `<b>${d.already}</b>`)}</p>` : ''}${d.filled ? `<p>${L('Missing amounts filled in: {0}', `<b>${d.filled}</b>`)}</p>` : ''}${d.account ? `<p>${L('New account: {0}', `<b>${esc(d.account)}</b>`)}</p>` : ''}</div>${left ? `<p class="s" style="border-top:1px solid var(--line);padding-top:12px">${L('Payments without a category: {0}. You don\'t have to do anything. To sort them by shop, open Activity.', left)}</p>` : ''}`;
   } catch (e) { h = L('Not finished'); t = `<p>${esc(e.stay ? e.message : L('The connection was lost, so some payments may already be saved. Import the same file again: nothing will be added twice.'))}</p>`; }
   if ($('dlg').open && $('dlg').firstChild === box) pdfBox(h, t, closing()); else { note(L(ok ? 'Statement added' : 'The statement import did not finish. Try the same file again')); if (S && !typing()) draw(); }
 }
@@ -842,7 +847,7 @@ async function call(action, extra) {
 function take(j, ep = epoch) { base = whole(j); at = Date.now(); state = ''; if (!conn && !store.get(LK) && !j.settings.lang) store.set(LK, lang()); if (ME && ep === epoch) { const from = mshift(today().slice(0, 7), -1); store.set(CK, JSON.stringify({ who: ME, at, data: { ...j, did: undefined, tx: j.tx.filter(t => t.date >= from).map(({ text, ...t }) => t) } })); } replay(); }
 let loading = false, asked = false;
 async function load(first) {
-  if (!LIVE) { base = whole(demo()); S = structuredClone(base); tally(); draw('open'); if (location.hash === '#welcome' || window.name === 'welcome') welcome(); return; }
+  if (!LIVE) { base = whole(demo()); replay(); draw('open'); if (location.hash === '#welcome' || window.name === 'welcome') welcome(); return; }
   if (loading) return; loading = true;
   if (first) { try { const w = JSON.parse(store.get(QK)); if (ME && Array.isArray(w)) pending.push(...w); } catch {} try { const c = JSON.parse(store.get(CK)); if (ME && c?.who === ME) { base = whole(c.data); at = c.at; replay(); } else if (c) store.set(CK, null); } catch {} draw(S ? 'open' : ''); }
   const had = !!S;
