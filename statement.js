@@ -60,14 +60,14 @@ function kaspi(P, all) {
     else if (/your\s|your$|свой|своего|своих|Kaspi Депозит|Kaspi Deposit/i.test(op + ' ' + who)) t.kind = 'own';
     else if (/commission|комисси/i.test(who) || /fee\b|обслуживани/i.test(who)) Object.assign(t, { kind: 'fee', merchant: 'Kaspi fee' });
     else if (/At Kaspi ATM|банкомат|терминал/i.test(who) || /Withdraw|Сняти/i.test(op)) Object.assign(t, n > 0 ? { kind: 'own', merchant: 'Cash paid in at ATM' } : { kind: 'cash', merchant: 'Cash' });
-    else if (mine(who)) Object.assign(t, { kind: 'own', other: bankIn(who.split(',').slice(1).join(',')) });
+    else if (mine(who)) Object.assign(t, { kind: 'own', me: who.split(',')[0], other: bankIn(who.split(',').slice(1).join(',')) });
     else if (/Зарплат|Salary/i.test(op + who)) t.kind = 'salary';
     else if (/Вознаграждени|Interest/i.test(op + who)) t.kind = 'interest';
     else if (/Transfer|Перевод|Аудар|Replenish|Пополнени|Толықтыру/i.test(op)) Object.assign(t, { kind: 'person', merchant: person(who.split(',')[0]) });
     else t.kind = 'unknown';
     rows.push(t);
   }));
-  return { bank: 'Kaspi', from, to, rows, odd, open: at(from), close: at(to), tail: (all.match(/\*(\d{4})\b/) || [])[1] || '' };
+  return { bank: 'Kaspi', acc: ['Kaspi Gold', at(to)], from, to, rows, odd, open: at(from), close: at(to), tail: (all.match(/\*(\d{4})\b/) || [])[1] || '' };
 }
 
 /* ---- Forte: wrapped text sits evenly around the line of its date ---- */
@@ -93,7 +93,7 @@ function forte(P, all) {
       rows.push(t);
     });
   });
-  return { bank: 'Forte', from, to, rows, odd, tail: (all.match(/Номер счета:\s*KZ\w+?(\d{4})\b/) || [])[1] || '' };
+  return { bank: 'Forte', holder: h > 0 ? L0[h - 1].text : '', acc: ['Forte card', money((all.match(/Доступно на \d\d\.\d\d\.\d{4}: ([\d ,.]+?) KZT/) || [])[1])], from, to, rows, odd, tail: (all.match(/Номер счета:\s*KZ\w+?(\d{4})\b/) || [])[1] || '' };
 }
 /** "Тестова Асель Маратовна" becomes "Асель Т." as the banks show it elsewhere. */
 function person(s) {
@@ -105,7 +105,7 @@ function person(s) {
 
 /* ---- Alatau: a wide table; a row starts at its date and may continue on the next page ---- */
 function alatau(P, all) {
-  const [from, to] = period(all.slice(all.indexOf('За период'))), T = []; let cur = '', wait = false, odd = 0, open = NaN, close = NaN;
+  const [from, to] = period(all.slice(all.indexOf('За период'))), T = []; let cur = '', wait = false, odd = 0, open = NaN, close = NaN, left = NaN;
   const name = (all.match(/ФИО:\s*(.+?)\s*ИИН/) || [])[1] || '', mine = owner(name);
   P.forEach(p => {
     const L = lines(p.items); let last = T[T.length - 1] || null, top = true;
@@ -113,6 +113,7 @@ function alatau(P, all) {
     const marks = []; L.forEach(l => { const m = l.text.match(/^Транзакции по счету: KZ\w+ (\w{3})/), w = /^Сумма в обработке по счету/.test(l.text), a = l.text.match(/^KZ\w{18} (\w{3})$/); if (m) marks.push([l.y, m[1]]); if (w || a) marks.push([l.y, '']); });
     const zone = y => { let z = cur; marks.forEach(m => { if (y < m[0]) z = m[1]; }); return z; };
     // summary of the tenge account
+    L.forEach(l => { if (isNaN(left) && /^Общий остаток на/.test(l.text)) { const v = p.items.filter(x => x.x > 200 && Math.abs(x.y - l.y) < 9 && NUMB.test(clean(x.s)))[0]; if (v) left = money(v.s); } });
     L.forEach((l, i) => { if (!wait && isNaN(close)) { const m = l.text.match(/^Остаток на (\d\d\.\d\d\.\d{4})/); if (m) { const v = p.items.filter(x => x.x > 200 && Math.abs(x.y - l.y) < 9 && NUMB.test(clean(x.s)))[0]; if (v) { if (isNaN(open)) open = money(v.s); else close = money(v.s); } } } });
     const H = p.items.filter(i => within(i, 760, 800) && /^счета$/.test(clean(i.s))).map(i => i.y), head = y => p.items.some(i => /^Дата$/.test(clean(i.s)) && i.x < 80 && y <= i.y + 5 && y >= i.y - 32);
     const D = p.items.filter(i => i.x < 100 && isDay(i.s) && p.items.some(j => within(j, 110, 160) && isDay(j.s) && Math.abs(j.y - i.y) < 2)).sort((a, b) => b.y - a.y);
@@ -148,7 +149,7 @@ function alatau(P, all) {
     rows.push(t);
   });
   const tot = K.reduce((s, r) => s + (r.i || 0) - (r.o || 0), 0);
-  return { bank: 'Alatau', from, to, rows, odd, open, close, moved: r2(tot), other: T.filter(r => r.cur && r.cur !== 'KZT').length ? 'mirror' : '', bonus, swept, tail: (all.match(/\*{4,}(\d{4})/) || [])[1] || '' };
+  return { bank: 'Alatau', holder: name, acc: ['Alatau card', left], from, to, rows, odd, open, close, moved: r2(tot), other: T.filter(r => r.cur && r.cur !== 'KZT').length ? 'mirror' : '', bonus, swept, tail: (all.match(/\*{4,}(\d{4})/) || [])[1] || '' };
 }
 const secs = t => String(t).split(':').reduce((s, x) => s * 60 + +x, 0);
 
@@ -185,7 +186,7 @@ function freedom(P, all) {
     else t.kind = 'unknown';
     return t;
   });
-  return { bank: 'Freedom', from, to, rows: out, odd, other, same, tail: (all.match(/\*\*(\d{4})/) || [])[1] || '' };
+  return { bank: 'Freedom', holder: L0.slice(0, Math.max(h, 0)).reverse().find(t => /^\p{L}{2,}( \p{L}{2,}){1,3}$/u.test(t) && t === t.toUpperCase()) || '', acc: ['Freedom card', money((L0.map(t => t.match(/KZT KZT ([\d,]+\.\d\d)/)).find(Boolean) || [])[1])], from, to, rows: out, odd, other, same, tail: (all.match(/\*\*(\d{4})/) || [])[1] || '' };
 }
 
 /* ---- BCC deposit: the direction comes from the running balance ---- */
@@ -198,7 +199,7 @@ function bcc(P, all) {
     if (isNaN(a) || isNaN(v)) { odd++; return; } const n = r2(v - b); b = v; if (Math.abs(Math.abs(n) - a) > 0.01) odd++;
     rows.push(/вознаграждени/i.test(op) && n > 0 ? { date: day(d.s), amount: n, kind: 'interest', merchant: 'Interest on «' + plan + '»' } : /налог|комисси/i.test(op) ? { date: day(d.s), amount: n, kind: 'fee', merchant: 'BCC fee' } : /прием денег|приём денег|пополнени|выдач|сняти|перевод|закрыт|изъят/i.test(op) ? { date: day(d.s), amount: n, kind: 'own', merchant: '' } : { date: day(d.s), amount: n, kind: 'unknown', merchant: shop(op) });
   }));
-  return { bank: 'BCC', from, to, rows, odd, open, close: bal(to), tail: (all.match(/KZ\w{14}(\d{4})\b/) || [])[1] || '' };
+  return { bank: 'BCC', deposit: 1, acc: ['BCC ' + plan, bal(to)], from, to, rows, odd, open, close: bal(to), tail: (all.match(/KZ\w{14}(\d{4})\b/) || [])[1] || '' };
 }
 
 /* ---- which bank ---- */
@@ -221,7 +222,10 @@ function parse(pages) {
   if (r.checked === false) fail('The payments do not add up to the totals in this statement, so nothing was added. The bank may have changed its layout.');
   /* The id depends only on bank, account, day and amount, so the same payment gets the same id from any statement, in any language. */
   const seen = {}; r.rows.slice().reverse().forEach(t => { const k = t.date.slice(0, 10) + '|' + Math.round(t.amount * 100); seen[k] = (seen[k] || 0) + 1; t.id = ['s', r.bank, r.tail, t.date.slice(2, 10).replace(/-/g, ''), Math.round(t.amount * 100), seen[k]].join('_'); });
-  return { bank: r.bank, from: r.from, to: r.to, checked: r.checked, otherCurrency: r.other === 'mirror' ? 0 : r.other || 0, bonus: r.bonus || 0, rows: r.rows };
+  // the balance at the end, and your name the way banks shorten it, so that Tiyn knows your own transfers
+  const time = (first.match(/\d\d\.\d\d\.\d{4} (\d\d:\d\d)/) || [])[1], acc = r.acc && isFinite(r.acc[1]) ? { name: clean(r.acc[0]), balance: r.acc[1], asOf: r.to + 'T' + (time ? time + ':00' : '23:59:59'), card: !r.deposit } : null;
+  const seenAs = (r.rows.find(t => t.me) || {}).me, me = seenAs || r.holder ? person((seenAs || r.holder).replace(/^(\p{L})(\p{L}+)/u, (x, a, b) => a + b.toLowerCase())) : '';
+  return { acc, me: / \p{L}\.$/u.test(me) ? me : '', bank: r.bank, from: r.from, to: r.to, checked: r.checked, otherCurrency: r.other === 'mirror' ? 0 : r.other || 0, bonus: r.bonus || 0, rows: r.rows };
 }
 /** Reads the text of a PDF with pdf.js. */
 async function pagesOf(doc) {
