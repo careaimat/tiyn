@@ -19,7 +19,7 @@ const HOST_URL = 'https://script.google.com/macros/s/AKfycbwsTas04beS8Jtc1yvwCiI
 const TEMPLATE_URL = 'https://docs.google.com/spreadsheets/d/1_gXcsCTYj2xFcYet-HDbLwVmwnbVjYq1DiE6WyYFioA/copy';
 const SHORTCUT_URL = 'https://www.icloud.com/shortcuts/0cfa2ff1bee44ce5b57093337b02b5dd';
 </script>
-<script src="ru.js?v=1"></script>
+<script src="ru.js?v=2"></script>
 <style>
 :root{color-scheme:light;--bg:#fff;--ink:#111;--soft:#5b5b57;--plane:#ecece8;--mid:#b9b9b3;--line:#dcdcd8;--y:#ffe600;--bad:#b3261e;--pad:18px;--in:18px;
 /* notch, home bar and, in fullscreen, Telegram's own buttons */
@@ -444,7 +444,7 @@ function settings() {
     ${rules.length ? `<details style="border-top:1px solid var(--line);margin-top:20px"><summary style="min-height:48px;padding-top:12px;cursor:pointer">${L('Always the same category: {0}', rules.length)}</summary>${rules.map(r => `<div class="pay"><b>${esc(N(r.match))}</b><button class="lnk" data-unrule="${esc(r.match)}">${L('Forget')}</button><span class="s" style="grid-column:1/-1">${esc(r.category ? cn(r.category) : L((TYPES.find(t => t[0] === r.type) || ['', 'Not a payment'])[1]))}</span></div>`).join('')}</details>` : ''}
     ${H('Getting payments')}<div class="end" style="margin-top:0">${LIVE ? lnk('data-import', L('Import statement')) + lnk('data-phone', L('Automatic payments from iPhone')) : `<p class="s">${L('Not in the demo.')}</p>`}${sortLink()}</div>${raw.length ? `<p class="s">${L('Reading rules not yet proven with real messages: {0}.', esc(raw.join(', ')))}</p>` : ''}
     ${H('Your name in bank messages')}<p class="s">${L('Tiyn uses it to see transfers between your own accounts. It is filled in from your statements.')}</p>${lnk('data-names', S.settings.names ? esc(S.settings.names) : '+ ' + L('Add your name'))}
-    ${LIVE ? `${H('This app')}<div class="end" style="margin-top:0">${ver8 ? lnk('data-home', L('Add Tiyn to home screen')) : ''}${!wide() && /desktop|macos|web/.test(tg.platform || '') && ver8 ? lnk('data-full', L('Use the full screen')) : ''}${lnk('data-wipe', L('Clear the copy saved on this device'))}${conn ? lnk('data-leave', conn.kind === 'host' ? L('Sign out on my devices') : L('Disconnect my sheet')) : ''}${conn?.kind === 'host' ? lnk('data-deleteme', `<span class="late">${L('Delete all my payments')}</span>`) : ''}</div>` : ''}`);
+    ${LIVE ? `${H('This app')}<div class="end" style="margin-top:0">${ver8 ? lnk('data-home', L('Add Tiyn to home screen')) : ''}${!wide() && /desktop|macos|web/.test(tg.platform || '') && ver8 ? lnk('data-full', L('Use the full screen')) : ''}${lnk('data-erase', `<span class="late">${L('Erase my data')}</span>`)}${lnk('data-wipe', L('Clear the copy saved on this device'))}${conn ? lnk('data-leave', conn.kind === 'host' ? L('Sign out on my devices') : L('Disconnect my sheet')) : ''}${conn?.kind === 'host' ? lnk('data-deleteme', `<span class="late">${L('Delete everything and leave')}</span>`) : ''}</div>` : ''}`);
 }
 
 const PAGES = { home, insights, activity, plan, settings, sort }, NAMES = { home: 'Home', insights: 'Insights', activity: 'Activity', plan: 'Plan' };
@@ -811,8 +811,22 @@ async function leave(wipe) {
   if (!await cloud('removeItem', 'tiyn-code')) return note(L('Telegram could not remove the code. Try again'));
   store.set(FK, null); store.set(CK, null); store.set(QK, null); location.reload();
 }
+/* Erases in the sheet, not only on this device. Sent directly, never kept for later: a late repeat could take new payments with it. */
+function erase() {
+  if (S.old) return note(L('Your script is an older version without this feature. Update it first.'));
+  if (pending.length) return note(unsent() + '. ' + L('Wait until it is saved'));
+  form(L('Erase my data'), [{ k: 'what', l: L('What to erase'), t: 'select', v: 'payments', o: [['payments', L('Payments only')], ['all', L('Everything, start again')]] }, `<p>${L('Payments only: accounts, balances, bills, plan, cashback and categories stay. Everything: all of that is erased too, only the language and the colour stay.')}</p><p class="s">${L('This cannot be undone in Tiyn. You can import statements again, but not payments that came only as notifications.')} ${history()}</p>`, { k: 'sure', l: L('Yes, erase'), t: 'check' }], v => {
+    if (!v.sure) return L('Tick the box first'); note(L('Erasing')); turn++;
+    call('erase', { what: v.what }).then(j => {
+      if (!j.did?.erased) throw Object.assign(new Error(L('Your script is an older version without this feature. Update it first.')), { stay: true });
+      turn++; epoch++; store.set(CK, null); day = pin = 0; cat = q = ''; take(j); draw(); note(L('Erased'));
+    }).catch(e => note(e.stay ? e.message : L('The connection was lost. Open Tiyn again to see whether it was erased.')));
+  });
+  $('dlg').querySelector('.btn:not(.q)').textContent = L('Erase');
+}
+const history = () => conn?.kind === 'host' ? L('The person who shared Tiyn may still see older versions in the history of your file until they delete it.') : L('Older versions may stay in the version history of your Google Sheet.');
 function deleteMe() {
-  form(L('Delete all my payments?'), [`<p>${L('Your payments, accounts and settings are erased and cannot be brought back. Automatic payments stop. Remove the shortcut from your iPhone too.')}</p>`, { k: 'sure', l: L('Yes, delete everything'), t: 'check' }], v => {
+  form(L('Delete everything and leave?'), [`<p>${L('Your payments, accounts and settings are erased and you are signed out. Automatic payments stop. Remove the shortcut from your iPhone too.')}</p><p class="s">${history()}</p>`, { k: 'sure', l: L('Yes, delete everything'), t: 'check' }], v => {
     if (!v.sure) return L('Tick the box first'); (async () => { try { await call('deleteMe'); await leave(true); } catch (e) { note(e.stay ? e.message : L('No connection. Try again.')); } })();
   }); $('dlg').querySelector('.btn:not(.q)').textContent = L('Delete');
 }
@@ -884,7 +898,7 @@ document.addEventListener('click', e => {
   else if ('copycode' in d) copy(phoneCode).then(ok => { b.textContent = L(ok ? 'Copied' : 'Could not copy'); }); else if ('getshortcut' in d) openUrl(SHORTCUT_URL);
   else if ('copyurl' in d) copy(TEMPLATE_URL).then(ok => { b.textContent = L(ok ? 'Copied' : 'Could not copy'); });
   else if ('nocode' in d) { $('app').innerHTML = ''; load(); }
-  else if ('home' in d) tg.addToHomeScreen(); else if ('full' in d) tg.requestFullscreen?.(); else if ('retry' in d) load(); else if ('leave' in d) leave(); else if ('deleteme' in d) deleteMe(); else if ('import' in d) pickPdf(); else if ('addpdf' in d) addPdf(b); else if ('nextpdf' in d) openPdf(queue.shift());
+  else if ('home' in d) tg.addToHomeScreen(); else if ('full' in d) tg.requestFullscreen?.(); else if ('retry' in d) load(); else if ('leave' in d) leave(); else if ('deleteme' in d) deleteMe(); else if ('erase' in d) erase(); else if ('import' in d) pickPdf(); else if ('addpdf' in d) addPdf(b); else if ('nextpdf' in d) openPdf(queue.shift());
   else if ('wipe' in d) { epoch++; store.set(CK, null); note(L('Cleared. Tiyn saves a new copy when it next updates')); }
 });
 document.addEventListener('submit', e => { if (e.target.id === 'cf') { e.preventDefault(); connect($('cc').value); } if (e.target.id === 'jf') { e.preventDefault(); join(); } });
