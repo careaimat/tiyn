@@ -19,7 +19,7 @@ const HOST_URL = 'https://script.google.com/macros/s/AKfycbwsTas04beS8Jtc1yvwCiI
 const TEMPLATE_URL = 'https://docs.google.com/spreadsheets/d/1_gXcsCTYj2xFcYet-HDbLwVmwnbVjYq1DiE6WyYFioA/copy';
 const SHORTCUT_URL = 'https://www.icloud.com/shortcuts/0cfa2ff1bee44ce5b57093337b02b5dd';
 </script>
-<script src="ru.js?v=3"></script>
+<script src="ru.js?v=4"></script>
 <script src="brands.js?v=1"></script>
 <script src="places.js?v=1"></script>
 <style>
@@ -130,6 +130,7 @@ dialog .amt{font-size:2.5rem;font-weight:500;letter-spacing:-.04em;min-height:60
 .steps{margin:0;padding:0;list-style:none;counter-reset:n}.steps li{counter-increment:n;position:relative;padding:12px 0 12px 34px;border-top:1px solid var(--line)}.steps li::before{content:counter(n);position:absolute;left:0;top:7px;font-size:1.5rem;font-weight:500}.steps .btn{margin-top:10px}
 .lvls{margin:12px 0}.lvls button,.lvls p{display:flex;justify-content:space-between;gap:14px;width:100%;min-height:46px;align-items:center;border-top:1px solid var(--line)}.lvls b{font-weight:500;overflow-wrap:anywhere}.lvls span{white-space:nowrap}
 .acts{position:sticky;bottom:calc(0px - 18px - var(--sab));background:var(--bg);padding:10px 0 calc(10px + var(--sab));margin:-6px 0 calc(0px - var(--sab));z-index:1}
+.fold{border-top:1px solid var(--line)}.fold summary{min-height:48px;padding-top:12px;cursor:pointer;font-weight:500}
 [hidden],.new nav{display:none!important}.cats button:nth-last-child(2):nth-child(odd):not(:last-child):has(+.own){grid-column:1/-1}
 
 @media(hover:hover){.pay:is(button):hover,.when:is(button):hover,.slab:hover{background:linear-gradient(var(--plane),var(--plane)) no-repeat}.seg button:hover,nav button:hover{color:var(--ink)}}
@@ -417,11 +418,13 @@ const heard = b => { const t = S.banks ? S.banks[b]?.heard || '' : S.tx.filter(t
 const accRow = ({ a, b }) => { const low = !(+a.floor > 0) ? '' : b.n < a.floor ? L('{0} below its {1} minimum', kt(a.floor - b.n), kt(a.floor)) : b.n < a.floor * 1.15 ? L('Only {0} above its {1} minimum', kt(b.n - a.floor), kt(a.floor)) : ''; return `<button class="pay" data-acc="${esc(a.name)}"><b>${esc(a.name)}</b><span class="a">${b.est ? '≈ ' : ''}${kt(b.n)}</span>${a.detail ? `<span class="s" style="grid-column:1/-1">${esc(a.detail)}</span>` : ''}${low ? `<span class="s late" style="grid-column:1/-1">${low}</span>` : ''}<span class="s" style="grid-column:1/-1">${a.card ? heard(a.bank) : a.asOf ? L('Balance set {0}', dshort(a.asOf)) : L('Balance not set')}</span></button>`; };
 const billRow = b => `<button class="when" data-billid="${esc(b.id ?? '')}"><span class="n">${esc(b.day)}<small>${L('each month')}</small></span><span><b>${esc(b.name)}</b>${ways(b)}${b.end ? `<span class="s">${L('{0} to {1}', b.start ? mname(String(b.start).slice(0, 7)) : L('now'), mname(String(b.end).slice(0, 7)))}</span>` : ''}</span><span class="a">${b.currency === 'KZT' ? kt(b.amount) : hide ? '$•••' : '$' + esc(b.amount)}</span></button>`;
 const liveBills = () => S.bills.filter(b => !b.end || String(b.end).slice(0, 7) >= today().slice(0, 7));
+/* Long lists stay folded so that accounts and bills are near. What you open stays open while Tiyn is open. */
+const folds = {};
 function plan() {
-  const now = today(), bal = S.accounts.map(a => ({ a, b: balance(a) })), P = S.plan.slice().sort(byDate), nx = nextStep(), done = P.filter(p => p.done), later = P.filter(p => !p.done && p !== nx);
+  const now = today(), bal = S.accounts.map(a => ({ a, b: balance(a) })), P = S.plan.slice().sort(byDate), nx = nextStep(), done = P.filter(p => p.done), later = P.filter(p => !p.done && p !== nx), few = 2;
   const step = p => `<div class="when${p.done ? ' off' : ''}">${num2(p.date)}<label for="s-${esc(p.id)}"><b>${esc(p.title)}</b>${p.amount ? `<span style="display:block">${kt(p.amount)}</span>` : ''}${ways(p)}${!p.done && String(p.date).slice(0, 10) < now ? `<span class="late s">${L('Overdue')}</span>` : ''}${p.note && !p.done ? `<span class="s" style="display:block;margin-top:4px">${esc(p.note)}</span>` : ''}</label><span class="tick"><input type="checkbox" id="s-${esc(p.id)}" data-step="${esc(p.id)}"${p.done ? ' checked' : ''}></span></div>`;
-  return title(L('Plan')) + cols(planCard() + (later.length ? `<h2>${L('After that')}</h2>${later.map(step).join('')}` : '') +
-    (done.length ? `<details style="border-top:1px solid var(--line)"><summary style="min-height:48px;padding-top:12px;cursor:pointer">${L('Done: {0}', done.length)}</summary>${done.map(step).join('')}</details>` : '') + lnk('data-planid=""', '+ ' + L('Add a step')),
+  return title(L('Plan')) + cols(planCard() + (later.length ? `<h2>${L('After that')}</h2>${later.slice(0, few).map(step).join('')}${later.length > few ? `<details class="fold" data-fold="later"${folds.later ? ' open' : ''}><summary>${L('More steps: {0}', later.length - few)}</summary>${later.slice(few).map(step).join('')}</details>` : ''}` : '') +
+    (done.length ? `<details class="fold" data-fold="done"${folds.done ? ' open' : ''}><summary>${L('Done: {0}', done.length)}</summary>${done.map(step).join('')}</details>` : '') + lnk('data-planid=""', '+ ' + L('Add a step')),
     `<h2>${L('All accounts')}</h2>${big(sum(bal, x => x.b.n), 1)}<div style="margin-top:14px">${bal.map(accRow).join('') || `<p class="empty">${L('Accounts appear by themselves when you import a statement. You can also add one by hand.')}</p>`}</div>${lnk('data-acc=""', '+ ' + L('Add an account'))}
     ${bal.length ? `<p class="s" style="border-top:1px solid var(--line);padding-top:10px">${L('≈ is an estimate: the last known balance and the payments seen since. Tap an account to correct it.')}</p>` : ''}
     <h2>${L('Regular bills')}</h2>${liveBills().map(billRow).join('') || `<p class="empty">${L('No regular bills.')}</p>`}${lnk('data-billid=""', '+ ' + L('Add a bill'))}`);
@@ -921,6 +924,8 @@ $('dlg').addEventListener('submit', e => {
 });
 document.addEventListener('input', e => { if (e.target.id === 'q') { q = e.target.value; $('list').innerHTML = list(); } });
 document.addEventListener('change', e => { const { bill, part, al } = e.target.dataset, v = e.target.value; if (al !== undefined) { ed.always = e.target.checked ? +al + 1 : +al; if ($('nc')?.value) return; return chips(); } const pt = v && !moving && (bill || part) && S.tx.find(t => String(t.id) === (bill || part)); if (pt) { bill ? share(pt, v) : fix(pt, { type: 'expense', category: v }); return; } const i = e.target.dataset.step; if (i) tick(i, e.target.checked); });
+
+document.addEventListener('toggle', e => { const k = e.target.dataset?.fold; if (k) folds[k] = e.target.open; }, true);
 
 /* ---- demo data, invented ---- */
 function demo() {
