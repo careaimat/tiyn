@@ -946,7 +946,7 @@ function demo() {
 
 /* ---- start ---- */
 const theme = () => { const t = tg?.initData ? tg.colorScheme : matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light'; document.documentElement.dataset.theme = t; if (tg?.initData) { const c = t === 'dark' ? '#1a1a19' : '#ffffff'; tg.setHeaderColor?.(c); tg.setBackgroundColor?.(c); } };
-theme(); if (tg?.initData) { tg.ready(); tg.expand(); tg.onEvent('themeChanged', theme); if (/^(ios|android)/.test(tg.platform || '') && tg.isVersionAtLeast?.('8.0') && !tg.isFullscreen) { try { tg.requestFullscreen(); } catch {} } } else matchMedia('(prefers-color-scheme:dark)').addEventListener('change', theme);
+theme(); if (tg?.initData) { tg.ready(); tg.expand(); try { tg.disableVerticalSwipes?.(); } catch {} tg.onEvent('themeChanged', theme); if (/^(ios|android)/.test(tg.platform || '') && tg.isVersionAtLeast?.('8.0') && !tg.isFullscreen) { try { tg.requestFullscreen(); } catch {} } } else matchMedia('(prefers-color-scheme:dark)').addEventListener('change', theme);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && LIVE && !$('dlg').open && !$('wel')) load(); });
 setInterval(() => { const e = document.querySelector('.fresh span'); if (S && month !== today().slice(0, 7) && !typing() && !moving) return draw(); if (LIVE && S && e && !state) e.textContent = L('Updated {0}', ago(at)); }, 3e4);
 look(); load(true);
