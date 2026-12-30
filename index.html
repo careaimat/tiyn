@@ -19,7 +19,7 @@ const HOST_URL = 'https://script.google.com/macros/s/AKfycbwsTas04beS8Jtc1yvwCiI
 const TEMPLATE_URL = 'https://docs.google.com/spreadsheets/d/1_gXcsCTYj2xFcYet-HDbLwVmwnbVjYq1DiE6WyYFioA/copy';
 const SHORTCUT_URL = 'https://www.icloud.com/shortcuts/0cfa2ff1bee44ce5b57093337b02b5dd';
 </script>
-<script src="ru.js?v=4"></script>
+<script src="ru.js?v=5"></script>
 <script src="brands.js?v=1"></script>
 <script src="places.js?v=1"></script>
 <style>
@@ -281,7 +281,7 @@ function money(t) {
   if (t.amount === '') return '<span class="a">? ₸</span>';
   return t.type === 'income' ? `<span class="a"><span class="in">+${kt(t.amount)}</span></span>` : t.type === 'refund' ? `<span class="a">↩ +${kt(t.amount)}</span>` : t.type === 'transfer' ? `<span class="a">⇄ ${kt(t.amount)}</span>` : `<span class="a">${kt(spentOf(t))}</span>`;
 }
-const payRow = (t, both, sub) => `<button class="pay${t.type === 'transfer' ? ' own' : ''}" data-tx="${esc(t.id)}"><b>${esc(N(t.merchant) || cn(t.category) || L('Unknown'))}</b>${money(t)}<span class="s">${review(t) ? `<span class="late">${L('Check this')}</span>` : t.type === 'transfer' ? L('Own transfer') : t.type === 'repaid' ? L('Friend\'s part, not counted') : esc(cn(t.category) || L(NONE)) + (t.guess ? ' (' + L('guess') + ')' : '') + (sub || got(t) ? '. ' + (sub || L('Group payment, {0} in full', kt(t.amount))) : t.bill === 'sent' && top1(t.category) !== 'To people' ? '. ' + L('My part, sent to them') : '')}</span><span class="s" style="text-align:right">${both === true ? '' : esc(L(t.bank))}</span></button>`;
+const payRow = (t, both, sub) => `<button class="pay${t.type === 'transfer' ? ' own' : ''}" data-tx="${esc(t.id)}"><b>${esc(N(t.merchant) || cn(t.category) || L('Unknown'))}</b>${money(t)}<span class="s">${review(t) ? `<span class="late">${L('Check this')}</span>` : t.type === 'transfer' ? L('Own transfer') : t.type === 'repaid' ? L('Friend\'s part, not counted') : esc(cn(t.category) || L(NONE)) + (t.guess ? ' (' + L('guess') + ')' : '') + (/same as last time/.test(t.note) ? '. ' + L('Amount as last time') : '') + (sub || got(t) ? '. ' + (sub || L('Group payment, {0} in full', kt(t.amount))) : t.bill === 'sent' && top1(t.category) !== 'To people' ? '. ' + L('My part, sent to them') : '')}</span><span class="s" style="text-align:right">${both === true ? '' : esc(L(t.bank))}</span></button>`;
 const num2 = d => `<span class="n">${fmt(d, { day: 'numeric' })}<small>${fmt(d, { month: 'short' })}, ${fmt(d, { weekday: 'short' })}</small></span>`;
 const ways = p => p.from || p.to ? `<span class="ways">${p.from ? `<span>${L('From')}</span><span>${esc(p.from)}</span>` : ''}${p.to ? `<span>${L('To')}</span><span>${esc(p.to)}</span>` : ''}</span>` : '';
 const lnk = (a, t) => `<button type="button" class="lnk" ${a}>${t}</button>`;
