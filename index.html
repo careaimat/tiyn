@@ -19,7 +19,7 @@ const HOST_URL = 'https://script.google.com/macros/s/AKfycbwsTas04beS8Jtc1yvwCiI
 const TEMPLATE_URL = 'https://docs.google.com/spreadsheets/d/1_gXcsCTYj2xFcYet-HDbLwVmwnbVjYq1DiE6WyYFioA/copy';
 const SHORTCUT_URL = 'https://www.icloud.com/shortcuts/0cfa2ff1bee44ce5b57093337b02b5dd';
 </script>
-<script src="ru.js?v=5"></script>
+<script src="ru.js?v=6"></script>
 <script src="brands.js?v=1"></script>
 <script src="places.js?v=1"></script>
 <style>
@@ -216,7 +216,7 @@ let at = 0, state = '', tab = 'home', M = today().slice(0, 7), day = 0, pin = 0,
 
 /* ---- sums ---- */
 /* A bill keeps its full amount, but only your part is spending: what friends paid back is taken off it. */
-const tally = () => { S.back = {}; S.tx.forEach(t => { if (t.type === 'repaid' && t.bill) S.back[t.bill] = (S.back[t.bill] || 0) + (+t.amount || 0); }); };
+const tally = () => { S.bon = null; S.back = {}; S.tx.forEach(t => { if (t.type === 'repaid' && t.bill) S.back[t.bill] = (S.back[t.bill] || 0) + (+t.amount || 0); }); };
 const got = t => t.type === 'expense' && S.back?.[t.id] || 0;
 const spentOf = t => t.type === 'expense' ? Math.max(0, (+t.amount || 0) - got(t)) : t.type === 'refund' ? -t.amount || 0 : 0;
 const inMonth = m => S.tx.filter(t => t.date.slice(0, 7) === m);
@@ -235,9 +235,22 @@ const checks = () => S.tx.filter(review).sort((a, b) => a.date < b.date ? 1 : -1
 const unsorted = () => { const o = {}; S.tx.filter(loose).forEach(t => { const x = o[t.merchant] ||= { name: t.merchant, n: 0, v: 0, last: t }; x.n++; x.v += +t.amount || 0; if (t.date > x.last.date) x.last = t; }); return Object.values(o).sort((a, b) => b.v - a.v); };
 const nextStep = () => S.plan.filter(p => !p.done).sort(byDate)[0];
 const isNow = () => M === today().slice(0, 7), dayNow = () => isNow() ? +today().slice(8) : mdays(M);
+/* ---- bonuses: cashback that a bank keeps apart from the card. Always in tenge. ---- */
+const isBon = a => a.kind === 'bonus', APART = ['bonus', 'interest'], rough = s => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+const rateFor = (b, c, m) => { const x = S.cashback.filter(r => r.bank === b && (!r.month || String(r.month).slice(0, 7) === m) && (r.category === 'Any' || under(c, r.category))); return x.length ? Math.max(...x.map(r => +r.percent)) : null; };
+/* For each payment: what its bonus should be by your rates, or what the bank said it was. A bank that reports its bonuses has three days to do so, then the estimate is dropped. */
+function bonuses() {
+  if (S.bon) return S.bon; const o = {}, paid = S.tx.filter(t => t.type === 'expense' && +t.amount > 0 && !['sent', '?sent'].includes(t.bill) && !['To people', 'Cash', 'Bills', 'Fees'].includes(top1(t.category))).sort((a, b) => a.date < b.date ? 1 : -1), sure = S.tx.filter(t => t.source === 'bonus' && t.type === 'income').sort(byDate), tell = new Set(S.tx.filter(t => t.source === 'bonus').map(t => t.bank)), T = s => +new Date(s);
+  sure.forEach(b => { const n = rough(b.merchant), e = n && paid.find(t => !o[t.id] && t.bank === b.bank && T(t.date) <= T(b.date) + 3e5 && T(b.date) - T(t.date) < 5 * 864e5 && (x => x && (x.startsWith(n) || n.startsWith(x)))(rough(t.merchant))); if (e) o[e.id] = { v: +b.amount, sure: true }; });
+  paid.forEach(t => { const r = o[t.id] ? null : rateFor(t.bank, t.category, t.date.slice(0, 7)); if (r && !(tell.has(t.bank) && T(almaty()) - T(t.date) > 3 * 864e5)) o[t.id] = { v: Math.round(t.amount * r) / 100, r, bank: t.bank, date: t.date }; });
+  return S.bon = o;
+}
+const bonOf = ok => { const s = S.tx.filter(t => t.source === 'bonus' && t.type === 'income' && ok(t)), e = Object.values(bonuses()).filter(x => !x.sure && ok(x)); return { sure: sum(s, t => +t.amount), est: sum(e, x => x.v) }; };
+const bonMonth = (m, b) => bonOf(t => t.date.slice(0, 7) === m && (!b || t.bank === b));
 function balance(a) {
+  if (isBon(a)) { const x = bonOf(t => t.bank === a.bank && t.date > String(a.asOf)); return { n: (+a.balance || 0) + x.sure + x.est, est: x.est > 0 || +a.rate > 0 }; }
   if (!a.card) return { n: +a.balance || 0, est: false };
-  const l = S.tx.filter(t => t.bank === a.bank && t.date > String(a.asOf) && t.type !== 'review' && t.amount);
+  const l = S.tx.filter(t => t.bank === a.bank && t.date > String(a.asOf) && t.type !== 'review' && !APART.includes(t.source) && t.amount);
   return { n: (+a.balance || 0) + sum(l, t => t.dir === 'in' ? +t.amount : -t.amount), est: l.length > 0 };
 }
 function coming() {
@@ -281,7 +294,7 @@ function money(t) {
   if (t.amount === '') return '<span class="a">? ₸</span>';
   return t.type === 'income' ? `<span class="a"><span class="in">+${kt(t.amount)}</span></span>` : t.type === 'refund' ? `<span class="a">↩ +${kt(t.amount)}</span>` : t.type === 'transfer' ? `<span class="a">⇄ ${kt(t.amount)}</span>` : `<span class="a">${kt(spentOf(t))}</span>`;
 }
-const payRow = (t, both, sub) => `<button class="pay${t.type === 'transfer' ? ' own' : ''}" data-tx="${esc(t.id)}"><b>${esc(N(t.merchant) || cn(t.category) || L('Unknown'))}</b>${money(t)}<span class="s">${review(t) ? `<span class="late">${L('Check this')}</span>` : t.type === 'transfer' ? L('Own transfer') : t.type === 'repaid' ? L('Friend\'s part, not counted') : esc(cn(t.category) || L(NONE)) + (t.guess ? ' (' + L('guess') + ')' : '') + (/same as last time/.test(t.note) ? '. ' + L('Amount as last time') : '') + (sub || got(t) ? '. ' + (sub || L('Group payment, {0} in full', kt(t.amount))) : t.bill === 'sent' && top1(t.category) !== 'To people' ? '. ' + L('My part, sent to them') : '')}</span><span class="s" style="text-align:right">${both === true ? '' : esc(L(t.bank))}</span></button>`;
+const payRow = (t, both, sub) => `<button class="pay${t.type === 'transfer' ? ' own' : ''}" data-tx="${esc(t.id)}"><b>${esc(N(t.merchant) || cn(t.category) || L('Unknown'))}</b>${money(t)}<span class="s">${review(t) ? `<span class="late">${L('Check this')}</span>` : t.type === 'transfer' ? L('Own transfer') : t.type === 'repaid' ? L('Friend\'s part, not counted') : esc(cn(t.category) || L(NONE)) + (t.guess ? ' (' + L('guess') + ')' : '') + (t.source === 'bonus' ? '. ' + L('Kept as bonuses') : '') + (/same as last time/.test(t.note) ? '. ' + L('Amount as last time') : '') + (sub || got(t) ? '. ' + (sub || L('Group payment, {0} in full', kt(t.amount))) : t.bill === 'sent' && top1(t.category) !== 'To people' ? '. ' + L('My part, sent to them') : '')}</span><span class="s" style="text-align:right">${both === true ? '' : esc(L(t.bank))}</span></button>`;
 const num2 = d => `<span class="n">${fmt(d, { day: 'numeric' })}<small>${fmt(d, { month: 'short' })}, ${fmt(d, { weekday: 'short' })}</small></span>`;
 const ways = p => p.from || p.to ? `<span class="ways">${p.from ? `<span>${L('From')}</span><span>${esc(p.from)}</span>` : ''}${p.to ? `<span>${L('To')}</span><span>${esc(p.to)}</span>` : ''}</span>` : '';
 const lnk = (a, t) => `<button type="button" class="lnk" ${a}>${t}</button>`;
@@ -321,10 +334,10 @@ function start() {
   return `<div class="begin"><h2>${L('Get started')}</h2>${row(a, 'data-import', L('Add past payments'), L('Import a PDF statement from each bank.'))}${row(b, 'data-phone', L('Turn on automatic payments'), L('Your iPhone passes on bank notifications. iOS 27 or later.'))}${lnk('data-hideguide', L('Hide this'))}</div>`;
 }
 function home() {
-  const l = inMonth(M), spent = sum(l, spentOf), earned = sum(l.filter(t => t.type === 'income' && t.bill !== '?got'), t => +t.amount || 0), k = checks().length, left = earned - spent;
+  const l = inMonth(M), spent = sum(l, spentOf), earned = sum(l.filter(t => t.type === 'income' && t.bill !== '?got'), t => +t.amount || 0), k = checks().length, left = earned - spent, bn = bonMonth(M);
   return months() + cols(`${start()}<p style="margin-top:14px">${L('Spent')}</p>${big(spent)}<p class="say1 s" id="line">${line()}</p>${stair()}
     <div class="split"><div class="t" role="img" aria-label="${L('Spent as a part of earned')}"><i style="width:${earned > 0 ? Math.min(100, Math.max(0, spent / earned * 100)) : spent > 0 ? 100 : 0}%"></i></div>
-    <dl><div><dt>${L('Earned')}</dt><dd>${kt(earned)}</dd></div><div><dt>${left >= 0 ? (ru() ? 'Осталось' : 'Saved') : L('Spent above earnings')}</dt><dd>${kt(Math.abs(left))}</dd></div></dl></div>`, side(l, k));
+    <dl><div><dt>${L('Earned')}</dt><dd>${kt(earned)}</dd></div><div><dt>${left >= 0 ? (ru() ? 'Осталось' : 'Saved') : L('Spent above earnings')}</dt><dd>${kt(Math.abs(left))}</dd></div></dl>${bn.sure || bn.est ? `<p class="s" id="bon" style="margin-top:8px">${[bn.sure ? L('Earned includes {0} in bonuses.', kt(bn.sure)) : '', bn.est ? L('About {0} more in bonuses is expected, not counted yet.', kt(bn.est)) : ''].filter(Boolean).join(' ')}</p>` : ''}</div>`, side(l, k));
 }
 /* What sits beside the staircase: one day's spending if a day is held, otherwise what is coming and the latest or biggest payments. */
 function side(l, k) {
@@ -361,10 +374,11 @@ function insights() {
   const often = Object.entries(shops).sort((a, b) => b[1][0] - a[1][0])[0];
   if (often?.[1][0] > 2) say.push(L('You paid at {0} {1}, {2} in total.', B(N(often[0])), cnt(often[1][0], 'time'), kt(often[1][1])));
   if (cur && td > 7) say.push(L('At this pace the month ends at about {0}. This is an estimate.', B(kt(Math.round(spent / td * mdays(M) / 1000) * 1000))));
-  const ms = missed(l, M);
+  const ms = missed(l, M), bn = bonMonth(M), bb = BANKS.map(b => [b, bonMonth(M, b)]).filter(([, x]) => x.sure || x.est);
   return months() + cols(`<h1 class="lead">${top ? L(cur ? '{0} took {1} of what you spent so far.' : '{0} took {1} of what you spent.', esc(top === NONE ? L('Payments without a category') : cn(top)), share) : L('Nothing spent this month yet.')}</h1>
     <div class="slabs">${keys.map((k, i) => { const df = c[k] - (p[k] || 0), wd = c[k] / mx * 100; return `<button class="slab${i ? '' : ' top'}" data-cat="${esc(k)}"><b>${esc(cn(k))}</b><small>${!pl.length ? '' : Math.abs(df) < 100 ? L('no change') : (df > 0 ? '+' : '−') + f(Math.abs(df))}</small><span>${kt(c[k])}</span><u><i style="width:${wd}%"></i>${p[k] > 0 ? `<em style="left:${p[k] / mx * 100}%"></em>` : ''}</u></button>`; }).join('')}</div>
     ${keys.length && pl.length ? `<p class="s" style="margin-top:10px">${L(cur ? 'Dashed lines and small numbers compare with the same days of {0}.' : 'Dashed lines and small numbers compare with {0}.', mname(pm))}</p>` : ''}${sortLink()}`, `${say.length ? `<h2>${L('What changed')}</h2><div class="facts">${say.map(x => `<p>${x}</p>`).join('')}</div>` : ''}
+    ${bb.length ? `<h2>${L('Bonuses')}</h2>${big(bn.sure + bn.est, 1)}<p class="s" style="margin-bottom:12px">${L(bn.est ? 'Kept by your banks as bonuses. What is expected comes from your cashback rates and is an estimate.' : 'Kept by your banks as bonuses.')}</p>${bb.map(([b, x]) => `<div class="pay"><b>${esc(L(b))}</b><span class="a">${x.est ? '≈ ' : ''}${kt(x.sure + x.est)}</span><span class="s" style="grid-column:1/-1">${[x.sure ? L('Confirmed by the bank: {0}', kt(x.sure)) : '', x.est ? L('Expected: {0}', kt(x.est)) : ''].filter(Boolean).join('. ')}</span></div>`).join('')}` : ''}
     <h2>${L('Cashback you missed')}</h2>${!ms.has ? `<p class="s">${L('Add the cashback rates of your cards, and Tiyn shows which card would have paid more.')}</p>${lnk('data-cash=""', L('Add cashback rates'))}` :
       `${big(ms.total, 1)}<p class="s" style="margin-bottom:12px">${L('An estimate. It ignores monthly limits and minimum amounts.')}${ms.unknown.length ? ' ' + L('No rate is set for {0}, so those payments aren\'t counted.', esc(ms.unknown.map(b => L(b)).join(', '))) : ''}</p>${ms.list.map(x => `<div class="pay"><b>${esc(cn(x[0]))}</b><span class="a">${kt(x[4])}</span><span class="s" style="grid-column:1/-1">${L('{0} gives {1}%, you paid with {2}', esc(x[2]), esc(x[3]), esc(L(x[1])))}</span></div>`).join('')}`}`);
 }
@@ -416,17 +430,21 @@ function planCard() {
 }
 const heard = b => { const t = S.banks ? S.banks[b]?.heard || '' : S.tx.filter(t => t.bank === b && t.source === 'auto').reduce((m, t) => t.date > m ? t.date : m, ''); return t ? L('Last bank message: {0}', t.slice(0, 10) === today() ? L('today') : dshort(t)) : L('No bank messages yet'); };
 const accRow = ({ a, b }) => { const low = !(+a.floor > 0) ? '' : b.n < a.floor ? L('{0} below its {1} minimum', kt(a.floor - b.n), kt(a.floor)) : b.n < a.floor * 1.15 ? L('Only {0} above its {1} minimum', kt(b.n - a.floor), kt(a.floor)) : ''; return `<button class="pay" data-acc="${esc(a.name)}"><b>${esc(a.name)}</b><span class="a">${b.est ? '≈ ' : ''}${kt(b.n)}</span>${a.detail ? `<span class="s" style="grid-column:1/-1">${esc(a.detail)}</span>` : ''}${low ? `<span class="s late" style="grid-column:1/-1">${low}</span>` : ''}<span class="s" style="grid-column:1/-1">${a.card ? heard(a.bank) : a.asOf ? L('Balance set {0}', dshort(a.asOf)) : L('Balance not set')}</span></button>`; };
+/* Bonuses stand apart: they are worth tenge but are not money on a card. */
+const bonRow = ({ a, b }) => `<button class="pay" data-acc="${esc(a.name)}"><b>${esc(L(a.bank))}</b><span class="a">${b.est ? '≈ ' : ''}${kt(b.n)}</span><span class="s" style="grid-column:1/-1">${+a.rate > 0 ? L('About {0} units at {1} ₸', hide ? '•••' : String(Math.round(b.n / a.rate * 100) / 100).replace('.', ru() ? ',' : '.'), hide ? '•••' : esc(String(a.rate).replace('.', ru() ? ',' : '.'))) + '. ' : ''}${L('Balance set {0}', dshort(a.asOf))}</span></button>`;
+const bonBox = () => { const l = S.accounts.filter(isBon).map(a => ({ a, b: balance(a) })); return S.bonus ? `<h2>${L('Bonuses')}</h2>${l.length ? big(sum(l, x => x.b.n), 1) + `<p class="s">${L('In tenge, but kept as bonuses. Not part of the total above.')}</p><div style="margin-top:14px">${l.map(bonRow).join('')}</div>` : ''}${lnk('data-bonus', '+ ' + L('Add bonuses'))}` : ''; };
 const billRow = b => `<button class="when" data-billid="${esc(b.id ?? '')}"><span class="n">${esc(b.day)}<small>${L('each month')}</small></span><span><b>${esc(b.name)}</b>${ways(b)}${b.end ? `<span class="s">${L('{0} to {1}', b.start ? mname(String(b.start).slice(0, 7)) : L('now'), mname(String(b.end).slice(0, 7)))}</span>` : ''}</span><span class="a">${b.currency === 'KZT' ? kt(b.amount) : hide ? '$•••' : '$' + esc(b.amount)}</span></button>`;
 const liveBills = () => S.bills.filter(b => !b.end || String(b.end).slice(0, 7) >= today().slice(0, 7));
 /* Long lists stay folded so that accounts and bills are near. What you open stays open while Tiyn is open. */
 const folds = {};
 function plan() {
-  const now = today(), bal = S.accounts.map(a => ({ a, b: balance(a) })), P = S.plan.slice().sort(byDate), nx = nextStep(), done = P.filter(p => p.done), later = P.filter(p => !p.done && p !== nx), few = 2;
+  const now = today(), bal = S.accounts.filter(a => !isBon(a)).map(a => ({ a, b: balance(a) })), P = S.plan.slice().sort(byDate), nx = nextStep(), done = P.filter(p => p.done), later = P.filter(p => !p.done && p !== nx), few = 2;
   const step = p => `<div class="when${p.done ? ' off' : ''}">${num2(p.date)}<label for="s-${esc(p.id)}"><b>${esc(p.title)}</b>${p.amount ? `<span style="display:block">${kt(p.amount)}</span>` : ''}${ways(p)}${!p.done && String(p.date).slice(0, 10) < now ? `<span class="late s">${L('Overdue')}</span>` : ''}${p.note && !p.done ? `<span class="s" style="display:block;margin-top:4px">${esc(p.note)}</span>` : ''}</label><span class="tick"><input type="checkbox" id="s-${esc(p.id)}" data-step="${esc(p.id)}"${p.done ? ' checked' : ''}></span></div>`;
   return title(L('Plan')) + cols(planCard() + (later.length ? `<h2>${L('After that')}</h2>${later.slice(0, few).map(step).join('')}${later.length > few ? `<details class="fold" data-fold="later"${folds.later ? ' open' : ''}><summary>${L('More steps: {0}', later.length - few)}</summary>${later.slice(few).map(step).join('')}</details>` : ''}` : '') +
     (done.length ? `<details class="fold" data-fold="done"${folds.done ? ' open' : ''}><summary>${L('Done: {0}', done.length)}</summary>${done.map(step).join('')}</details>` : '') + lnk('data-planid=""', '+ ' + L('Add a step')),
     `<h2>${L('All accounts')}</h2>${big(sum(bal, x => x.b.n), 1)}<div style="margin-top:14px">${bal.map(accRow).join('') || `<p class="empty">${L('Accounts appear by themselves when you import a statement. You can also add one by hand.')}</p>`}</div>${lnk('data-acc=""', '+ ' + L('Add an account'))}
     ${bal.length ? `<p class="s" style="border-top:1px solid var(--line);padding-top:10px">${L('≈ is an estimate: the last known balance and the payments seen since. Tap an account to correct it.')}</p>` : ''}
+    ${bonBox()}
     <h2>${L('Regular bills')}</h2>${liveBills().map(billRow).join('') || `<p class="empty">${L('No regular bills.')}</p>`}${lnk('data-billid=""', '+ ' + L('Add a bill'))}`);
 }
 /* ---- settings ---- */
@@ -441,7 +459,8 @@ function settings() {
   return title(L('Settings')) + cols(`${old ? `<p class="msg2" style="margin-top:14px">${L('Your script is an older version. Update it to change settings here.')}</p>` : ''}
     ${H('Language')}<div class="cats">${[['en', 'English'], ['ru', 'Русский']].map(([k, n]) => `<button data-lang="${k}" aria-pressed="${lang() === k}">${n}</button>`).join('')}</div>
     ${H('Colour')}<div class="sws">${Object.entries(COLORS).map(([k, [n, c]]) => `<button data-color="${k}" aria-pressed="${col === k}"><i style="background:${c}"></i>${L(n)}</button>`).join('')}</div>
-    ${H('Accounts')}${S.accounts.map(a => accRow({ a, b: balance(a) })).join('')}${lnk('data-acc=""', '+ ' + L('Add an account'))}
+    ${H('Accounts')}${S.accounts.filter(a => !isBon(a)).map(a => accRow({ a, b: balance(a) })).join('')}${lnk('data-acc=""', '+ ' + L('Add an account'))}
+    ${bonBox()}
     ${H('Cashback')}${cashSets().map(([k, l]) => { const [m, b] = k.split('|'); return `<button class="pay" data-cash="${esc(k)}"><b>${esc(b)}</b><span class="a" style="font-weight:400">${m ? esc(mname(m, true)) : L('Every month')}</span><span class="s" style="grid-column:1/-1">${esc(l.map(c => (c.category === 'Any' ? L('Everything') : cn(c.category)) + ' ' + c.percent + '%').join(', '))}</span></button>`; }).join('')}${lnk('data-cash=""', '+ ' + L('Add cashback rates'))}
     ${H('Regular bills')}${liveBills().map(billRow).join('')}${lnk('data-billid=""', '+ ' + L('Add a bill'))}
     ${H('Planned steps')}${S.plan.filter(p => !p.done).sort(byDate).map(p => `<button class="when" data-planid="${esc(p.id)}">${num2(p.date)}<span><b>${esc(p.title)}</b>${ways(p)}</span><span class="a">${p.amount ? kt(p.amount) : ''}</span></button>`).join('')}${lnk('data-planid=""', '+ ' + L('Add a step'))}`,
@@ -537,7 +556,7 @@ function apply(S, { action, x }) {
   if (action === 'tick') { const p = S.plan.find(p => p.id === x.id); if (p) p.done = x.done ? x.at : ''; }
   if (action === 'saveAccount') {
     const o = S.accounts.find(a => a.name === x.old), i = S.accounts.indexOf(o); if (!x.acc) { if (o) S.accounts.splice(i, 1); return; }
-    const n = { ...(o || {}), ...x.acc, asOf: !o || +o.balance !== +x.acc.balance ? almaty() : o.asOf }; o ? S.accounts[i] = n : S.accounts.push(n);
+    const n = { ...(o || {}), ...x.acc, asOf: !o || x.acc.set || (!isBon(x.acc) && +o.balance !== +x.acc.balance) ? almaty() : o.asOf }; o ? S.accounts[i] = n : S.accounts.push(n);
     if (o && o.name !== n.name) { S.bills.forEach(b => { if (b.from === o.name) b.from = n.name; }); S.plan.forEach(p => { if (p.from === o.name) p.from = n.name; if (p.to === o.name) p.to = n.name; }); }
   }
   const put = (A, v) => { const i = A.findIndex(y => String(y.id) === String(x.id)); if (!v) { if (i >= 0) A.splice(i, 1); } else i >= 0 ? A[i] = { ...A[i], ...v } : A.push({ done: '', ...v, id: x.id }); };
@@ -616,11 +635,13 @@ let ed = null, orig = null;
 function editTx(t, sorting) {
   orig = t || null; ed = t ? { ...t } : { type: 'expense', bank: 'Cash', category: '', merchant: '', amount: '', text: '' };
   const mates = t?.type === 'expense' ? S.tx.filter(y => y.type === 'repaid' && y.bill === t.id) : [], bill = t?.type === 'repaid' && S.tx.find(y => y.id === t.bill), same = sorting ? S.tx.filter(y => loose(y) && y.merchant === t.merchant) : [];
+  const bon = t && !sorting && bonuses()[t.id], exact = n => hide ? '••• ₸' : n.toFixed(2).replace(/\.?0+$/, '').replace('.', ru() ? ',' : '.') + '\u00a0₸';
   if (ed.type === 'repaid') ed.type = 'income';
   if (ed.type === 'review') ed.type = ed.dir === 'in' ? 'income' : 'expense';
   ed.path = ed.type !== 'transfer' && ed.category ? ed.category.split(SEP) : []; ed.sort = !!sorting; ed.adding = false; ed.always = keptDepth();
   $('dlg').innerHTML = `<form method="dialog" id="tf"><h2 id="dt">${t ? esc(N(t.merchant) || L('Unknown')) : L('Add a payment')}</h2>${t ? `<p class="s" style="margin-top:-10px">${sorting ? `${cnt(same.length, 'payment')}, ${kt(sum(same, y => +y.amount || 0))}` : `${esc(L(t.bank))}, ${dshort(t.date)}`}</p>` : ''}
     ${t?.text ? `<p class="msg2">${esc(hide ? t.text.replace(/\d/g, '•') : t.text)}</p>` : ''}${t?.guess ? `<p class="s">${L('The category is a guess from the shop\'s name. Press Save if it is right.')}</p>` : ''}${t && review(t) && t.note ? `<p class="s">${esc(hide ? N(t.note).replace(/\d/g, '•') : N(t.note))}</p>` : ''}
+    ${bon ? `<p class="s" id="bo">${bon.sure ? L('Bonus: {0}, confirmed by the bank', exact(bon.v)) : L('Bonus: about {0}, expected at {1}%', exact(bon.v), bon.r)}</p>` : ''}
     ${mates.length ? `<div class="shared"><p><span>${L('Group payment. Your part')}</span><b>${kt(spentOf(t))}</b></p>${mates.map(y => `<p><span>${L('{0} paid back {1}', esc(N(y.merchant) || L('Unknown')), kt(y.amount))}</span><button type="button" class="lnk" data-unshare="${esc(y.id)}">${L('Not part')}</button></p>`).join('')}</div>` : ''}
     ${t?.type === 'repaid' ? `<div class="shared"><p><span>${bill ? L('Part of {0}. Not counted.', esc(N(bill.merchant) || cn(bill.category)) + ', ' + kt(bill.amount)) : L('A friend\'s part of a bill. Not counted.')}</span><button type="button" class="lnk" data-unshare="${esc(t.id)}">${L('Not part')}</button></p></div>` : t && t.dir === 'in' && t.type !== 'transfer' && t.amount !== '' && !sorting ? billPick(t) : ''}
     <label class="f"${sorting ? ' hidden' : ''}>${mates.length ? L('Full amount') : L('Amount')}, ₸<input class="amt" id="ea" inputmode="decimal" autocomplete="off" value="${esc(ed.amount === '' ? '' : plain(ed.amount))}"></label>
@@ -670,7 +691,17 @@ function form(h, F, ok, del, extra = '') {
 }
 const money0 = v => v === '' || v == null ? '' : String(v);
 const accOpts = v => [['', L('Not chosen')], ...[...new Set([...S.accounts.map(a => a.name), v].filter(Boolean))].map(n => [n, n])];
+/* Bonuses of one bank. Freedom pays in its own currency, so there you enter units and what one is worth. */
+function editBonus(a) {
+  const now = a ? balance(a).n : 0, r0 = +a?.rate || 1, units = a ? String(Math.round(now / r0 * 100) / 100) : '', free = BANKS.filter(b => b !== 'Cash' && !S.accounts.some(x => isBon(x) && x.bank === b)); if (!a && !free.length) return;
+  form(a ? L('Bonuses') + ', ' + L(a.bank) : L('Bonuses'), [...(a ? [] : [{ k: 'bank', l: L('Bank'), t: 'select', v: free[0], o: free.map(b => [b, L(b)]) }]), { k: 'units', l: L('Bonuses now'), t: 'num', big: 1, v: units }, { k: 'rate', l: L('Tenge for one bonus (leave empty if 1)'), t: 'num', v: money0(a?.rate) }], v => {
+    const n = num(v.units), r = num(v.rate) > 0 ? num(v.rate) : 1; if (!isFinite(n) || n < 0) return L('Enter a balance');
+    const bank = a?.bank || v.bank, set = !a || v.units !== units, acc = { name: a?.name || bank + ' bonuses', bank, card: false, floor: '', detail: '', kind: 'bonus', rate: r === 1 ? '' : r, set, balance: Math.round((set ? n * r : a.balance / r0 * r) * 100) / 100 };
+    change('saveAccount', { old: a?.name || '', acc, again: true }, L('Bonuses')); note(L(a ? 'Saved' : 'Added'));
+  }, a ? () => change('saveAccount', { old: a.name, acc: null }, L('Bonuses')) : null);
+}
 function editAcc(a) {
+  if (a && isBon(a)) return editBonus(a);
   if (S.old && a) { formOk = v => { const n = num(v.balance); if (!isFinite(n)) return L('Enter a balance'); change('setBalance', { name: a.name, balance: n, at: almaty() }, a.name); note(L('Balance saved')); }; }
   const now = a ? balance(a).n : '';
   form(a ? a.name : L('New account'), [{ k: 'balance', l: L('Balance now, ₸'), t: 'num', big: 1, v: a ? plain(now) : '' }, ...(S.old ? [] : [{ k: 'name', l: L('Name'), v: a?.name, p: 'Kaspi Gold', max: 40 }, { k: 'bank', l: L('Bank'), t: 'select', v: a?.bank || 'Kaspi', o: [...new Set([...BANKS, a?.bank].filter(Boolean))].map(b => [b, L(b)]) }, { k: 'card', l: L('This is a card for daily payments'), t: 'check', v: a ? a.card : true }, { k: 'floor', l: L('Warn me below, ₸ (optional)'), t: 'num', v: money0(a?.floor) }, { k: 'detail', l: L('Note (optional)'), v: a?.detail, max: 120 }])], v => {
@@ -885,7 +916,7 @@ document.addEventListener('click', e => {
   else if ('skip' in d) { if (!moving) swap(() => { skip++; }); }
   else if (d.sort) editTx(S.tx.find(t => String(t.id) === d.sort), true);
   else if (d.tx) editTx(S.tx.find(t => String(t.id) === d.tx)); else if ('add' in d) editTx();
-  else if (d.done) tick(d.done, true); else if ('acc' in d) editAcc(S.accounts.find(a => a.name === d.acc));
+  else if (d.done) tick(d.done, true); else if ('bonus' in d) editBonus(); else if ('acc' in d) editAcc(S.accounts.find(a => a.name === d.acc));
   else if ('billid' in d) { if (S.old) note(L('Your script is an older version. Update it to change settings here.')); else editBill(S.bills.find(x => d.billid && String(x.id) === d.billid)); }
   else if ('planid' in d) { if (S.old) note(L('Your script is an older version. Update it to change settings here.')); else editPlan(S.plan.find(x => d.planid && String(x.id) === d.planid)); }
   else if ('cash' in d) { if (S.old) note(L('Your script is an older version. Update it to change settings here.')); else editCash(d.cash); }
@@ -942,11 +973,11 @@ function demo() {
   add(y + 'T20:30:00', 'Forte', 'expense', 24000, 'Grill Garden', 'Cafes'); ['Friend A.', 'Friend B.', 'Friend C.'].forEach((n, i) => add(y + 'T21:1' + i + ':00', 'Kaspi', 'repaid', 6000, n, '', { dir: 'in', bill }));
   add(y + 'T13:00:00', 'Kaspi', 'expense', 3200, 'Friend D.', '', { bill: '?sent' }); add(y + 'T14:00:00', 'Kaspi', 'income', 1900, 'Friend E.', '', { dir: 'in', bill: '?got' });
   const at = k => { const d = D(td); d.setUTCDate(d.getUTCDate() + k); return d.toISOString().slice(0, 10); };
-  return { tx, accounts: [['Freedom card', 'Freedom', 108000, true, 100000, 'Has a daily minimum'], ['Forte card', 'Forte', 24000, true, '', 'Cafes'], ['Kaspi card', 'Kaspi', 15000, true, '', 'QR payments'], ['Savings deposit', 'Alatau', 180000, false, '', 'Take out any time']].map(([name, bank, balance, card, floor, detail]) => ({ name, bank, balance, card, floor, detail, asOf: now })),
+  return { tx, accounts: [['Freedom card', 'Freedom', 108000, true, 100000, 'Has a daily minimum'], ['Forte card', 'Forte', 24000, true, '', 'Cafes'], ['Kaspi card', 'Kaspi', 15000, true, '', 'QR payments'], ['Savings deposit', 'Alatau', 180000, false, '', 'Take out any time']].map(([name, bank, balance, card, floor, detail]) => ({ name, bank, balance, card, floor, detail, asOf: now })).concat([['Freedom', 1300, 100], ['Forte', 1500, '']].map(([bank, balance, rate]) => ({ name: bank + ' bonuses', bank, balance, card: false, floor: '', detail: '', kind: 'bonus', rate, asOf: at(-3) + 'T09:00:00' }))),
     bills: [{ id: 'b1', name: 'Phone plan', amount: 4500, currency: 'KZT', day: 12, from: 'Kaspi card', start: '', end: '' }, { id: 'b2', name: 'AI subscription', amount: 20, currency: 'USD', day: 20, from: 'Freedom card', start: '', end: '' }],
     plan: [{ id: 'a', date: at(2), title: 'Top up savings', amount: 40000, from: 'Forte card', to: 'Savings deposit', note: 'By phone number', done: '' }, { id: 'b', date: at(5), title: 'Choose cashback categories', amount: '', from: '', to: '', note: 'Forte first, then Freedom', done: '' }, { id: 'd', date: at(9), title: 'Refill the everyday card', amount: 25000, from: 'Savings deposit', to: 'Kaspi card', note: '', done: '' }, { id: 'c', date: at(-3), title: 'Compare deposit rates', amount: '', from: '', to: '', note: '', done: now }],
     cashback: [['Forte', 'Cafes', 5], ['Alatau', 'Any', 2], ['Freedom', 'Any', 2], ['Freedom', 'Taxi', 4], ['Kaspi', 'Any', 1], ['Forte', 'Any', 1]].map(([bank, category, percent]) => ({ month: '', bank, category, percent })),
-    cats: ['Family', 'Family > Son', 'Family > Son > Tutoring', 'Family > Son > Pocket money'].map(path => ({ path, kind: 'expense' })), rules: [{ match: 'Corner Coffee', type: 'expense', category: 'Cafes', name: 'Corner Coffee' }, { match: 'Alex D.', type: 'expense', category: 'Family > Son', name: 'Alex D.' }], settings: {} };
+    cats: ['Family', 'Family > Son', 'Family > Son > Tutoring', 'Family > Son > Pocket money'].map(path => ({ path, kind: 'expense' })), rules: [{ match: 'Corner Coffee', type: 'expense', category: 'Cafes', name: 'Corner Coffee' }, { match: 'Alex D.', type: 'expense', category: 'Family > Son', name: 'Alex D.' }], settings: {}, bonus: true };
 }
 
 /* ---- start ---- */
